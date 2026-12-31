@@ -1,0 +1,100 @@
+// 앱에 들어간 게임이 앱 안과 같은 조건에서 열리는지 크롬으로 확인한다(휴대폰 실행을 대신하지는 못한다).
+//   bash tools/build-apk.sh && node tools/build-check.mjs [사진 폴더]
+// 완성된 APK 를 풀어 그 파일로만 답하고, 다른 주소로 나가려는 접속은 막고 적는다. speechSynthesis 를 지우고 AndroidTTS 를 흉내 낸다.
+import { createRequire } from 'node:module';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+if (!process.env.LOCKED) {
+  const r = spawnSync('flock', ['/tmp/soccer-gpu-0', process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, LOCKED: '1' } });
+  process.exit(r.status ?? 1);
+}
+const { chromium } = createRequire('/')('playwright'),
+  root = path.resolve(import.meta.dirname, '..'),
+  apk = fs.readdirSync(path.join(root, 'build')).filter((f) => f.endsWith('.apk')).sort().pop(),
+  dir = path.join(root, 'build/apk-web'),
+  shots = path.resolve(process.argv[2] || path.join(root, 'shots')),
+  javaDir = path.join(root, 'android/app/src/main/java/com/yyjyw/englishsoccer'),
+  src = fs.readFileSync(path.join(javaDir, 'Assets.java'), 'utf8'),
+  types = Object.fromEntries([...src.matchAll(/"(\w+)", "(\w+\/[\w+.-]+)"/g)].map((m) => [m[1], m[2]])),
+  // MainActivity 의 BACK 문장을 그대로 꺼내 쓴다
+  back = [...fs.readFileSync(path.join(javaDir, 'MainActivity.java'), 'utf8').match(/BACK =([\s\S]*?);\n/)[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)]
+    .map((m) => JSON.parse(`"${m[1]}"`))
+    .join('');
+fs.rmSync(dir, { recursive: true, force: true });
+fs.mkdirSync(shots, { recursive: true });
+execFileSync('unzip', ['-q', path.join(root, 'build', apk), 'assets/web/*', '-d', dir]);
+const bad = [],
+  b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }),
+  p = await b.newPage({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true });
+p.setDefaultTimeout(60000);
+p.on('pageerror', (e) => bad.push('오류 ' + e.message));
+p.on('console', (m) => m.type() === 'error' && bad.push('콘솔 ' + m.text().slice(0, 300)));
+await p.route('**/*', (r) => {
+  const u = new URL(r.request().url()),
+    f = path.join(dir, 'assets/web', decodeURIComponent(u.pathname));
+  if (u.host !== 'appassets.androidplatform.net') return bad.push('바깥 접속 ' + u.href), r.abort();
+  if (!fs.existsSync(f)) return bad.push('없는 파일 ' + u.pathname), r.fulfill({ status: 404 });
+  r.fulfill({ body: fs.readFileSync(f), headers: { 'content-type': types[f.split('.').pop()] || 'application/octet-stream' } });
+});
+await p.addInitScript(() => {
+  delete Window.prototype.speechSynthesis;
+  delete window.speechSynthesis;
+  delete window.SpeechSynthesisUtterance;
+  window.said = [];
+  window.AndroidTTS = {
+    ready: () => true,
+    speak: (...a) => (said.push(a), setTimeout(() => dispatchEvent(new CustomEvent('androidtts', { detail: 'end' })), 50)),
+    stop: () => said.push('stop'),
+  };
+});
+const t0 = Date.now(),
+  shot = (n) => p.screenshot({ path: path.join(shots, n + '.png'), timeout: 60000 });
+try {
+  await p.goto('https://appassets.androidplatform.net/index.html');
+  await p.waitForFunction(() => !document.getElementById('menu').hidden, null, { timeout: 120000 });
+  console.log('첫 화면', Date.now() - t0, 'ms');
+  await p.waitForTimeout(500);
+  await shot('app-menu');
+  console.log('글꼴', await p.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family + ' ' + f.weight + ' ' + f.style).join(' | ')));
+  const u = await p.evaluate(
+    () =>
+      new Promise((ok) => {
+        const u = new SpeechSynthesisUtterance('Hello');
+        u.rate = 0.9;
+        u.onend = () => ok(JSON.stringify(said));
+        speechSynthesis.speak(u);
+        setTimeout(() => ok('끝 알림 없음'), 3000);
+      }),
+  );
+  console.log('읽어 주기 다리', u);
+  if (!u.includes('["Hello","en-US",0.9]')) bad.push('읽어 주기 다리가 이어지지 않음');
+  const b0 = await p.evaluate(back);
+  console.log('첫 화면에서 뒤로 가기', b0, '(false 면 앱 끝내기 안내)');
+  if (b0 !== false) bad.push('첫 화면에서 뒤로 가기로 앱을 끝낼 수 없음');
+  await p.evaluate(() => document.querySelector('#f [type=submit], #f .go')?.click());
+  await p.waitForFunction(() => !document.getElementById('hud').hidden, null, { timeout: 60000 });
+  // 시작 안내를 넘기고 경기가 돌 때까지 단추를 누른다
+  for (let i = 0; i < 25; i++) {
+    if (await p.evaluate(() => document.getElementById('panel').hidden)) break;
+    await p.evaluate(() => document.querySelector('#panel button.go:not(:disabled)')?.click());
+    await p.waitForTimeout(800);
+  }
+  await p.waitForTimeout(2500);
+  await shot('app-play');
+  const b1 = await p.evaluate(back),
+    t1 = await p.evaluate(() => document.getElementById('panel').innerText.slice(0, 40));
+  await shot('app-back');
+  const b2 = await p.evaluate(back);
+  await p.waitForTimeout(200);
+  const h2 = await p.evaluate(() => document.getElementById('panel').hidden);
+  console.log('경기에서 뒤로 가기', b1, JSON.stringify(t1), '/ 다시 뒤로 가기', b2, h2 ? '(이어서 함)' : '(멈춤 화면이 안 닫힘)');
+  if (!b1 || !b2 || !h2) bad.push('경기 중 뒤로 가기가 멈춤 화면을 여닫지 못함');
+} catch (e) {
+  bad.push('멈춤 ' + e.message.split('\n')[0]);
+  await shot('app-fail').catch(() => {});
+}
+await b.close();
+for (const x of new Set(bad)) console.log('문제:', x);
+console.log(bad.length ? '실패' : '통과', apk);
+process.exit(bad.length ? 1 : 0);
