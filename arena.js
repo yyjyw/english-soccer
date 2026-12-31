@@ -1523,6 +1523,9 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
   const NEU = ['#e9edf2', '#20242c', '#5d6877', '#8a5a3a', '#2f4a36', '#c9b79a', '#3c4a66', '#7d2f3a'].map(C),
     VEST = C('#d8f02a');
   let KC = [C('#c8132c'), C('#1f6bff')];
+  let lt = 0,
+    lj = 0,
+    first = 1;
   const crowd = {
     mesh,
     n,
@@ -1543,6 +1546,7 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     },
     // 카드섹션을 든다. team 0/1 은 그 팀 색, -1 은 반반. sec 뒤에 내린다
     cards(txt, team = -1, sec = 9) {
+      first = 0;
       Object.assign(card, { txt, team, dur: sec, t: 0, v: 1 });
       const w = txt.length * 12 - 2,
         X0 = floor((CN - w) / 2),
@@ -1570,9 +1574,6 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     },
     auto: true, // false 로 두면 카드와 파도를 스스로 시작하지 않는다
   };
-  let lt = 0,
-    lj = 0,
-    first = 1;
   mesh.onBeforeRender = () => {
     const t = U.time.value,
       dt = min(0.1, max(0, t - lt)),
