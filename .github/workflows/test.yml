@@ -1,0 +1,27 @@
+name: 검사
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 게임 파일 모으기와 검사
+        run: node tools/build.mjs
+      - name: 규칙 시험
+        run: |
+          mapfile -t files < <(find tests -name '*.js' -o -name '*.mjs' 2>/dev/null | sort)
+          if [ ${#files[@]} -eq 0 ]; then echo "아직 시험 파일이 없습니다"; else node --test "${files[@]}"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web
+          retention-days: 14
