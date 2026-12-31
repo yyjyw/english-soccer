@@ -92,7 +92,7 @@ const TEAMS = [
     '느리지만 자기 자리는 꼭 지키는 정원의 친구들이에요.', '공을 오래 끌어요. 가까이 붙어서 태클해 보세요.'),
   T('Kite Hill', '카이트 힐', 'KIT', 'kite', 'hex', ['#5b1f3b', '#7a2b50', '#ffb3d1', '#ffd9e8'], '#ff8fbd',
     { a: '#ff9cc4', b: '#ffffff', t: '#7a2b50', s: '#7a2b50', sn: '#ffd9e8', k: '#ff9cc4', num: '#5b1f3b', no2: '#ffffff', pat: 'sash', sp: 'CATCH THE WIND', bt: '#ffffff' },
-    '3-4-3', [0.28, 0.5, 0.3, 0.18, 0.25], [4, 2, 2, 6], 'Gusty Tully Breeze Hilda Spool Ribbon Airy Tassel Zippy Kiri Flutter', [8, 'Zippy', '지피', '바람 같은 질주'],
+    '4-3-3', [0.28, 0.5, 0.3, 0.18, 0.25], [4, 2, 2, 6], 'Gusty Tully Breeze Hilda Spool Ribbon Airy Tassel Zippy Kiri Flutter', [8, 'Zippy', '지피', '바람 같은 질주'],
     '언덕에서 바람을 타고 달리는 연날리기 친구들이에요.', '발이 빨라요. 질주로 빈 곳을 먼저 차지해 보세요.'),
 
   T('Harbor Crabs', '하버 크랩스', 'CRB', 'crab', '', ['#fff0ea', '#ffd9cc', '#b3331a', '#d8451f'], '#ff6a45',
@@ -143,7 +143,7 @@ const TEAMS = [
     '거울처럼 상대의 움직임을 따라 하는 차분한 팀이에요.', '패스 길을 미리 읽고, 옆에서 깔끔하게 태클해요.'),
   T('Rocket Yard', '로켓 야드', 'RKT', 'rocket', 'hex', ['#30343d', '#474d5a', '#ff5a36', '#ffb199'], '#ff5a36',
     { a: '#9aa1ad', b: '#ff5a36', t: '#ffffff', s: '#30343d', sn: '#ffb199', k: '#9aa1ad', num: '#ffffff', no2: '#20232a', pat: 'sash', sp: 'THREE TWO ONE', bt: '#ffffff', fan: '#ff5a36' },
-    '4-3-3', [0.7, 0.65, 0.65, 0.55, 0.8], [4, 2, 2, 6], 'Launch Fuse Orbit Module Astra Booster Payton Sparky Nitro Zoom Rocketta', [10, 'Rocketta', '로케타', '눈 깜짝할 새 돌파'],
+    '3-4-3', [0.7, 0.65, 0.65, 0.55, 0.8], [4, 2, 2, 6], 'Launch Fuse Orbit Module Astra Booster Payton Sparky Nitro Zoom Rocketta', [10, 'Rocketta', '로케타', '눈 깜짝할 새 돌파'],
     '셋, 둘, 하나! 신호와 함께 튀어 나가는 빠른 팀이에요.', '공을 갖기 전에 앞에서 먼저 압박해요.'),
   T('Chess Castle', '체스 캐슬', 'CHS', 'rook', '', ['#f5f2ea', '#26262b', '#8f8a7c', '#b99b52'], '#cfc7b2',
     { a: '#ece6d6', b: '#1f1f24', t: '#b99b52', s: '#1f1f24', sn: '#ece6d6', k: '#ece6d6', num: '#b8862b', no2: '#1f1f24', pat: 'half', sp: 'YOUR MOVE', bt: '#b99b52' },
