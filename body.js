@@ -415,7 +415,7 @@ if(vK==0){
 }else if(vK==1){
  vec2 d=vU*2.-1.-uGaze;float r=length(d),an=atan(d.y,d.x);
  float fb=.72+.28*sin(an*23.+sin(an*7.)*2.)*smoothstep(.12,.3,r);
- vec3 ir=mix(vec3(dot(uIris,vec3(.33))),uIris,.72)*fb*mix(1.9,.95,smoothstep(.16,.42,r))*(1.+.7*smoothstep(.15,-.35,d.y));
+ vec3 ir=mix(vec3(dot(uIris,vec3(.33))),uIris,.6)*fb*mix(1.25,.7,smoothstep(.16,.42,r))*(1.+.7*smoothstep(.15,-.35,d.y));
  vec3 w=mix(vec3(.66,.64,.62),vec3(.60,.40,.36),smoothstep(.55,1.05,length(vU*2.-1.))*.75);
  vec3 c=mix(ir,w,smoothstep(.435,.48,r));c*=mix(1.,.30,smoothstep(.33,.435,r)*(1.-smoothstep(.435,.51,r)));
  c=mix(vec3(.006),c,smoothstep(.155,.185,r));
@@ -519,7 +519,7 @@ function material(u) {
  if(vK==0)reflectedLight.indirectDiffuse*=1.+vec3(.22,.05,.02)*pow(nv,2.);}`,
       );
   };
-  m.customProgramCacheKey = () => 'soccer-body-4';
+  m.customProgramCacheKey = () => 'soccer-body-5';
   return m;
 }
 const col = (h) => new THREE.Color(h);
@@ -536,9 +536,9 @@ const V = new THREE.Vector3(),
   Q1 = new THREE.Quaternion(),
   ZZ = new THREE.Vector3(0, 0, 1),
   CLAV = [
-    ['ClavL', 'ArmL', [0.66, -0.75, 0], 1],
-    ['ClavR', 'ArmR', [-0.66, -0.75, 0], -1],
-  ].map(([c, a, r, g]) => [D.bones.indexOf(c), D.bones.indexOf(a), r, g]);
+    ['ClavL', 'ArmL', [0.66, -0.75, 0], 1, 'ShoH_L'],
+    ['ClavR', 'ArmR', [-0.66, -0.75, 0], -1, 'ShoH_R'],
+  ].map(([c, a, r, g, h]) => [D.bones.indexOf(c), D.bones.indexOf(a), r, g, D.bones.indexOf(h)]);
 let SEED = 1;
 /** 몸을 만든다. body 는 뼈와 살이 들어갈 Group.
  * → {bones, J, scale, mesh, tick(dt,sp,head), mood(name,v), setKit, dispose, lod} */
@@ -677,13 +677,14 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
     // 자세를 정한 뒤 부른다. sp 는 몸 크기 기준 속도, turn 은 도는 빠르기
     tick(dt, sp, turn = 0) {
       // 팔을 들면 빗장뼈가 따라 올라가 어깨가 꺼지지 않는다
-      for (const [c, a, r, g] of CLAV) {
+      for (const [c, a, r, g, hs] of CLAV) {
         const y = V.fromArray(r).applyQuaternion(bones[a].quaternion).y;
-        if (y > -0.15) {
-          Q1.setFromAxisAngle(ZZ, g * (y + 0.15) * 0.42);
-          bones[c].quaternion.multiply(Q1);
-          bones[a].quaternion.premultiply(Q1.invert());
-        }
+        const k = y > -0.15 ? (y + 0.15) * 0.42 : 0.17 * Math.max(-1, Math.min(0, (y + 0.25) / 0.45));
+        Q1.setFromAxisAngle(ZZ, g * k);
+        bones[c].quaternion.multiply(Q1);
+        bones[a].quaternion.premultiply(Q1.invert());
+        // 팔을 내리면 소매 어깨가 부풀지 않게 조금 오므린다
+        bones[hs].scale.setScalar(1 - 0.16 * Math.min(1, Math.max(0, -k / 0.17)));
       }
       for (const [h, s] of HALF) {
         const a = bones[s].quaternion,
