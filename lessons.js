@@ -119,7 +119,7 @@ export const DID = {
   slide: (S, w) => !!w.won && w.won.sl && w.won.mine,
   press: (S, w) => !!w.won && w.won.x > 0,
   // 상대가 공을 가졌을 때, 내 선수가 동료 두 명과 나란히(앞뒤 1.8m 안) 2초 서 있기
-  line: (S, w) => {
+  line: (S, w, pals = 2, sec = 2) => {
     const { M, me, o, s } = w,
       ok =
         S.phase === 'play' &&
@@ -127,9 +127,10 @@ export const DID = {
         o.t !== M.t &&
         me &&
         me.x * s < o.x * s - 3 &&
-        S.P.filter((p) => p.t === M.t && p.i && p !== me && !p.off && abs(p.x - me.x) < 1.8 && abs(p.z - me.z) > 2).length >= 2;
+        S.P.filter((p) => p.t === M.t && p.i && p !== me && !p.off && abs(p.x - me.x) < 1.8 && abs(p.z - me.z) > 2).length >=
+          pals;
     if (!ok) M.line = 0;
-    else if (M.T - (M.line ||= M.T) >= 2) return ((M.line = 0), true);
+    else if (M.T - (M.line ||= M.T) >= sec) return ((M.line = 0), true);
     return false;
   },
   rebound: (S, w) => w.ev.some((e) => e.e === 'rebound' && e.t === w.M.t),
@@ -143,6 +144,13 @@ export const DID = {
   },
 };
 
+/* 진짜 경기에서는 기회가 드문 두 기술을 조금 너그럽게 본다 */
+const IN_MATCH = {
+  // 한 명과 나란히 1초
+  line: (S, w) => DID.line(S, w, 1, 1),
+  // 바로 차는 슛뿐 아니라 프리킥 패스를 이은 것도 센다
+  freekick: (S, w) => shotBy(w, ['fk', 'pen']) || (!!w.got && w.got.sp === 'free'),
+};
 /* ── 장면 놓기 ──
    자리는 [상대 골라인까지 남은 거리(m), 옆 위치 z(m), 특징]. 특징: hold 공이 올 때까지 제자리, still 움직이지 않음
    ball: 'me' 내가 가짐, 'foe' 첫 상대가 가짐. kind: 'corner' | 'fk' | 'loose' 는 특별한 시작 */
@@ -387,7 +395,7 @@ export const LESSONS = [
     (c) => chase(c, 2.1, 'a', { c: 1 })),
   L('line', '수비 라인 맞추기', 'Hold the line', '≡', ['move'], '수비수들과 앞뒤를 나란히 맞춰 서요. 줄이 맞으면 빈틈이 줄어요.',
     [['Stay in line.', '줄을 맞춰요.'], ['Step up together.', '함께 앞으로 나와요.'], ['Close the gap.', '틈을 막아요.']],
-    { me: [48, 0], mates: [[56, -9, 'still'], [56, 9, 'still'], [56, -16, 'still']], foes: [[40, 0, 'still']], ball: 'foe' }, 1, ['Stand in line for two seconds.', '동료들과 나란히 2초 동안 서 있으세요.'], 14, { need: 3, pt: 4, fire: 0.2 },
+    { me: [48, 0], mates: [[56, -9, 'still'], [56, 9, 'still'], [56, -16, 'still']], foes: [[40, 0, 'still']], ball: 'foe' }, 1, ['Stand in line for two seconds.', '동료들과 나란히 2초 동안 서 있으세요.'], 14, { need: 1, pt: 4, fire: 0.2 },
     [Q('The player ___ is running behind you is fast.', 'who', 'where', 'what', 'whose', '사람을 꾸미는 관계대명사 who.', '네 뒤로 달리는 선수는 빨라.', 1), Q('“Stay in line” means “stand ___.”', 'side by side', 'far away', 'upside down', 'one by one', '줄을 맞춰 나란히: side by side.', '“Stay in line”은 “___ 서라”는 뜻이야.', 1)],
     (c) => {
       const q = c.S.P.filter((p) => p.t === c.me.t && p.i && !p.off && p !== c.me);
@@ -533,6 +541,13 @@ export function demoInput(S, run) {
 /* ── 경기 중 보상 ──
    const tr = createTracker('pass'); 경기에서 매 걸음 tr.update(S, 이벤트, dt). 기술을 쓸 때마다 { count, need, done, first } 를,
    아니면 null 을 준다. done 이 처음 되는 순간 bonus 의 pt 와 fire 를 준다. tr.count 는 finishMatch 의 result.skill 로 넣는다 */
+export const bonusText = (id) => {
+  const l = LESSON[id],
+    n = l.bonus.need;
+  return id === 'freekick'
+    ? `프리킥을 동료에게 잇거나 슛하면 훈련 점수 ${l.bonus.pt}점`
+    : `이번 경기에서 「${l.ko}」 ${n}번 성공하면 훈련 점수 ${l.bonus.pt}점`;
+};
 export function createTracker(id, t = 0) {
   const l = LESSON[id],
     M = watch(t),
@@ -542,7 +557,7 @@ export function createTracker(id, t = 0) {
       need: l.bonus.need,
       done: false,
       update(S, events, dt) {
-        const hit = DID[id](S, see(S, events, dt, M));
+        const hit = (IN_MATCH[id] || DID[id])(S, see(S, events, dt, M));
         M.ctrl = t * N + S.ctrl[t];
         if (!hit) return null;
         tr.count++;
