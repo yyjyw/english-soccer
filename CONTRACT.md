@@ -50,3 +50,12 @@ bank.js 의 약속: `nextQuestion({level,kind:'shot'|'chain2'|'chain3'|'var'|'pe
 - **한 판 깰 때마다**: ① 새로운 상대 팀(이름·문장·유니폼·전술·분위기가 모두 다름) ② 영어 난이도가 한 단계씩 오름 ③ 새 축구 기술 하나를 짧게 배우고(보기 → 따라 하기 → 경기에서 쓰면 보상) 그 기술의 영어 표현도 익힌다. 지면 같은 상대에게 다시 도전하고, 두 번 지면 살짝 쉬워진다.
 - 이 진행은 브랜치 **w/career** 의 career.js 가 맡는다. 합칠 때 이 브랜치도 반드시 함께 합치고 game.js·메뉴·clubs.js 의 예전 6단계 리그를 이것으로 대신한다.
 - 품질 기준: 큰 회사 게임을 그대로 흉내 내기보다 **다른 면에서** 앞서기: 섬세한 빛과 분위기(별빛 테마: 밤하늘, 별빛 입자, 전설 슛의 별똥별), 영어 학습과 축구가 하나로 이어지는 재미, 쉬운 조작. 검사하는 사람은 "돈을 내고 살 만한가"를 엄격히 따지고, 아니면 무엇 때문에 아닌지 적는다.
+
+## 성장(w/career) 연결 안내 — 합치는 사람용
+- `squad.js` 는 w/flow 것과 겹치면 **w/career 것을 쓴다**. 주장 칸은 9번(CAP_SLOT) 고정: 이름 칸을 잠근다.
+- clubs.js: 문장은 두 파일의 EMBLEMS 를 합치고 `CLUBS.home = makeClub(STARLIGHT, drawCrest)`.
+- 저장: `migrateSave(loadSave(txt))`, 진행은 `set.career`. 경기: LEAGUE/rival()/set.lg/set.won 대신 `getStage(n)`·`matchSetup(state,n,FORM)`·`finishMatch(...)`. progress.js 의 6팀 순위표·컵은 빼거나 20판에 맞춘다.
+- 메뉴: 첫 실행 때 아이 수준 고르기, 스무 판 지도, 상대 소개, 기술 수업(lessons.js: startLesson → run.update(S,이벤트,dt,I[0]); 보기는 demoInput; 경기 중 보상은 createTracker).
+- 자세한 사용법은 squad.js·career.js·lessons.js 의 내보내기와 tests/career.test.js 를 본다. 합친 뒤에는 수업 시험 21개가 건너뛰지 않고 모두 돌아야 한다.
+- bank.js 의 nextQuestion 에 유형을 고르는 `types` 인자를 더해 questionType 과 잇는다.
+- 난이도 손질: 쉬움은 시험한 여덟 단계에서 12전 12승, 평균 8~10골이라 너무 싱겁다. 쉬움도 뒤로 갈수록 팽팽하게(초반 승률 95%, 마지막 75%쯤, 점수 3~5골). 18판이 앞뒤보다 쉬운 것도 고친다.
