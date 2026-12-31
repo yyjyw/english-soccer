@@ -1,1 +1,1 @@
-{"name":"english-soccer","private":true,"type":"module","scripts":{"test":"node --test tests/"}}
+{"name":"english-soccer","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.mjs"}}
