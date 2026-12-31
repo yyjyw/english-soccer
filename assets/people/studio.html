@@ -1,0 +1,28 @@
+<!DOCTYPE html><meta charset="utf-8"><title>선수 촬영장</title><style>html,body{margin:0;height:100%;background:#000}canvas{width:100%;height:100%;display:block}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.min.js"}}</script><canvas id="cv"></canvas>
+<script type="module">
+// 선수만 빨리 찍는 개발용 페이지: PAGE=assets/people/studio.html node tools/look.mjs <폴더> "face=one({id:'leo'});shot(0,1.95,1.1,20)"
+import * as THREE from 'three';
+import * as PP from '../../people.js';import {CLUBS,gkKit} from '../../clubs.js';import {envScene} from '../../arena.js';
+try{const R=new THREE.WebGLRenderer({canvas:document.getElementById('cv'),antialias:true,preserveDrawingBuffer:true});
+R.setPixelRatio(1);R.setSize(innerWidth,innerHeight,false);R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.toneMapping=THREE.ACESFilmicToneMapping;
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,innerWidth/innerHeight,.05,400);sc.background=new THREE.Color('#5d7f9c');
+const pm=new THREE.PMREMGenerator(R);sc.environment=pm.fromScene(envScene(),.03).texture;sc.environmentIntensity=.62;sc.add(new THREE.HemisphereLight('#b9ccf2','#3a5a2a',.62));
+const DL=(c,i,x,y,z,s)=>{const l=new THREE.DirectionalLight(c,i);l.position.set(x,y,z);if(s){l.castShadow=true;l.shadow.mapSize.set(2048,2048);l.shadow.bias=-.0004;l.shadow.normalBias=.02;Object.assign(l.shadow.camera,{left:-12,right:12,top:12,bottom:-12,far:120})}sc.add(l,l.target);return l};
+window.key=DL('#fff3df',2.5,-22,34,20,1);DL('#e4eeff',1.45,24,32,-16);DL('#dfeaff',.85,18,26,26);DL('#fff0dc',.55,-20,28,-24);
+const g=new THREE.Mesh(new THREE.PlaneGeometry(80,80).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:'#2f7a2c',roughness:1}));g.receiveShadow=true;sc.add(g);
+await PP.loadPeople();const L=[];
+window.THREE=THREE;window.PP=PP;window.CLUBS=CLUBS;window.gkKit=gkKit;window.L=L;window.sc=sc;window.cm=cam;window.st={R};
+window.clear=()=>{for(const p of L){sc.remove(p.root);p.dispose()}L.length=0};
+window.add=(o={},x=0,z=0,ry=0)=>{const p=PP.makePlayer(o.id||'leo',{kit:o.gk?gkKit(0,CLUBS.away):(o.kit||CLUBS.home.kit),no:o.no??10,name:o.name||'LEO',...o});p.root.position.set(x,0,z);p.root.rotation.y=ry;sc.add(p.root);L.push(p);return p};
+window.one=(o,ry=0)=>{clear();const p=add(o,0,0,ry);step(p);return p};
+window.step=(p,t=.5,sp=0)=>{for(let i=0;i<t*60;i++)p.update(1/60,sp,p.root.rotation.y)};
+// 눈높이 h, 옆각도 a(도), 거리 d, 화각 f
+window.shot=(a=0,h=1.95,d=1.6,f=22,y=h)=>{for(const p of L)p.update(1/60,p._v||0,p.root.rotation.y);a*=Math.PI/180;cam.fov=f;cam.position.set(Math.sin(a)*d,y,Math.cos(a)*d);cam.lookAt(0,h,0);cam.updateProjectionMatrix();cam.updateMatrixWorld();R.render(sc,cam);R.info.reset();R.render(sc,cam)};
+// 얼굴 모아 보기: grid(각도, 표정, 화각, 높이 자리)
+window.grid=(a=0,mood=null,cols=6,ids=PP.IDS,f=13,hy=.09)=>{const W=innerWidth/cols,rows=Math.ceil(ids.length/cols),H=innerHeight/rows;R.setScissorTest(true);R.setClearColor('#5d7f9c');
+ids.forEach((id,i)=>{clear();const p=add({id,no:i+1,name:id});p.lod(0);p.mood(mood);step(p,1.5);p.update(0,0,0);p.root.updateMatrixWorld(true);const h=p.bones[5].getWorldPosition(new THREE.Vector3());h.y+=hy;const an=a*Math.PI/180;
+cam.fov=f;cam.aspect=W/H;cam.position.set(h.x+Math.sin(an)*2.6,h.y,h.z+Math.cos(an)*2.6);cam.lookAt(h);cam.updateProjectionMatrix();const x=i%cols*W,y=innerHeight-H*(1+(i/cols|0));R.setViewport(x,y,W,H);R.setScissor(x,y,W,H);R.render(sc,cam)});
+R.setScissorTest(false);R.setViewport(0,0,innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight};
+window.ready=1}catch(e){window.fail=String(e.stack||e)}
+</script>
