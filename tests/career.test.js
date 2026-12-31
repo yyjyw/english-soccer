@@ -272,6 +272,12 @@ test('예전 저장(soccer-v2)을 옮긴다', () => {
   assert.equal(C.migrateSave({ na: 'Knights' }).na, 'Starlight FC');
   assert.equal(C.migrateSave({ lev: 'B1' }).career.age, 'middle');
   assert.equal(C.migrateSave(null).career.cleared, 0);
+  // 예전 기본 선수 이름은 새 명단으로, 아이가 지은 이름은 그대로, 주장은 늘 윤성현
+  const five = C.migrateSave({ sq: [['Bruno', 'Arthur', '별이', 'Luna', 'Leo'], ['Rocky']] });
+  assert.deepEqual(five.sq[0], Q.teamNames(null, ['', '', '', '', '', '별이']));
+  assert.deepEqual([five.sq[0][0], five.sq[0][5], five.sq[0][9]], ['Yi Sun-sin', '별이', 'Yoon Seonghyeon']);
+  assert.deepEqual(five.sq[1], ['Rocky']);
+  assert.deepEqual(C.migrateSave(five), five);
   const kept = C.migrateSave({ won: 6, career: { ...C.startState(), cleared: 2 } });
   assert.equal(kept.career.cleared, 2);
 });

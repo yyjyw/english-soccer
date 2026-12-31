@@ -258,12 +258,27 @@ export const bench = (ids) => {
   return MEMBERS.filter((x) => !on.has(x.id));
 };
 export const captainIndex = () => CAP_SLOT;
-/* 화면에 쓸 선수 이름 11개. mine 은 아이가 직접 바꾼 이름(없으면 빈 값). 주장 이름은 바꿀 수 없다 */
-export const teamNames = (ids, mine = [], lang = 'en') =>
-  starters(ids).map((x, i) => {
-    const v = typeof mine?.[i] === 'string' ? mine[i].trim() : '';
-    return x.cap || !v ? x[lang] : v;
+// 예전 판의 기본 선수 이름(자리별). 아이가 지은 이름이 아니므로 새 선수 이름으로 바꾼다
+const OLD_DEFAULT = ['Bruno', 'Milo', 'Arthur', 'Hana', 'Theo', 'Robin', 'Nari', 'Luna', 'Leo Finn', 'Leo', 'Zoe'].map((x) =>
+  x.split(' '),
+);
+// 다섯 명이던 예전 저장(0~4)이 옮겨 갈 자리
+export const OLD5 = [0, 2, 5, 7, 8];
+/* 저장된 이름에서 아이가 직접 지은 것만 남긴다(나머지는 빈 글자). 주장 자리는 늘 비운다 */
+export function ownNames(names) {
+  let a = Array.isArray(names) ? names : [];
+  if (a.length === 5) a = Array.from({ length: 11 }, (_, i) => a[OLD5.indexOf(i)]);
+  const base = new Set(MEMBERS.flatMap((x) => [x.en, x.ko]));
+  return Array.from({ length: 11 }, (_, i) => {
+    const v = typeof a[i] === 'string' ? a[i].trim() : '';
+    return i === CAP_SLOT || OLD_DEFAULT[i].includes(v) || base.has(v) ? '' : v;
   });
+}
+/* 화면에 쓸 선수 이름 11개. mine 은 아이가 직접 바꾼 이름(없으면 빈 값). 주장 이름은 바꿀 수 없다 */
+export const teamNames = (ids, mine = [], lang = 'en') => {
+  const own = ownNames(mine);
+  return starters(ids).map((x, i) => own[i] || x[lang]);
+};
 
 /* ── 구단(clubs.js 의 club() 과 같은 모양) ── */
 // 문장 그림. clubs.js 의 EM 에 Object.assign(EM, EMBLEMS) 로 더한다
@@ -320,5 +335,3 @@ export const SQUAD = [
     ['Sunny', 11],
   ],
 ];
-// 다섯 명이던 예전 저장(0~4)이 옮겨 갈 자리
-export const OLD5 = [0, 2, 5, 7, 8];

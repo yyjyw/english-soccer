@@ -1,5 +1,6 @@
 // 성장: 네 시즌 스무 판. 한 판 이길 때마다 새 상대, 조금 어려운 영어, 새 축구 기술 하나를 만난다.
 // 화면과 저장에 손대지 않는 순수 함수만 있다. 받은 상태는 고치지 않고 늘 새 상태를 돌려준다.
+import { teamNames } from './squad.js';
 export const STAGES = 20,
   PER = 5,
   VER = 1;
@@ -460,7 +461,10 @@ export function migrateSave(set, home = 'Starlight FC') {
       age = o.lev === 'B1' || o.lev === 'B2' ? 'middle' : 'high';
     career = fixState({ age, cleared: won * 3, badges: Array.from({ length: won * 3 }, (_, i) => i + 1) });
   }
-  return { ...o, na: OLD_NAMES.includes(na) ? home : na, career };
+  const out = { ...o, na: OLD_NAMES.includes(na) ? home : na, career };
+  // 선수 이름도 예전 기본 이름이면 새 명단으로. 주장 이름은 늘 윤성현
+  if (Array.isArray(o.sq)) out.sq = [teamNames(null, o.sq[0]), ...o.sq.slice(1)];
+  return out;
 }
 
 /* clubs.js 의 구단과 같은 모양으로 만든다: makeClub(getStage(3).club, drawCrest) */
