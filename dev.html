@@ -1,11 +1,16 @@
 <!DOCTYPE html><meta charset="utf-8"><title>dev</title><style>html,body,#v{margin:0;height:100%;background:#000}canvas{width:100%;height:100%;display:block}</style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script><div id="v"><canvas id="cv"></canvas></div>
 <script type="module">
-// 화면만 빨리 찍는 개발용 페이지. tools/look.mjs 가 부른다.
+// 화면만 빨리 찍는 개발용 페이지. tools/look.mjs 가 부른다. 주소 뒤에 ?q=low|mid|high 로 기기 단계를 정한다
 import {createStage} from './stage.js';import {newMatch,step,F} from './sim.js';
 try{const st=await createStage(document.getElementById('cv'));window.st=st;window.F=F;
 window.S=newMatch({len:90,level:['c3','c3'],seed:7});
 // sec초를 진행한다. 그리기는 마지막 몇 장만
-window.go=(sec,draw=1)=>{const n=Math.round(sec*60);for(let i=0;i<n;i++){if(S.phase==='ask')S.phase='play',S.ask=null;step(S,1/60);S.events.length=0;st.sync(S,1/60)}st.R.info.autoReset=false;for(let i=0;i<draw;i++){st.R.info.reset();st.render(1/60)}};
-window.cam=(name,...a)=>{st.CAM[name](...a);st.CAM.cut()};window.ready=1}catch(e){window.fail=String(e.stack||e)}
+window.go=(sec,draw=1)=>{const n=Math.round(sec*60);for(let i=0;i<n;i++){if(S.phase==='ask')S.phase='play',S.ask=null;st.snap(S);step(S,1/60);S.events.length=0;st.sync(S,1/60)}if(!draw)return;st.R.info.autoReset=false;for(let i=0;i<draw;i++){st.R.info.reset();st.render(1/60)}};
+window.step1=()=>{step(S,1/60);S.events.length=0};
+window.cam=(name,...a)=>{st.CAM[name](...a);st.CAM.cut()};
+// 규칙과 상관없이 공을 골대로 쏘아 연출을 본다: shoot('power',k) 뒤에 fly(실제초,그릴장수)
+let sh=null;window.shoot=(kind,k,z=2.4,y=1.9)=>{const p=S.P[k],s=p.t?-1:1,b=S.ball;S.phase='play';S.ask=null;b.owner=null;Object.assign(b,{x:p.x+s*.5,y:.3,z:p.z});const T=Math.hypot(s*F.L-b.x,z-b.z)/42;sh={t:0,T,a:[b.x,b.y,b.z],b:[s*(F.L+1.4),y,z]};b.vx=(sh.b[0]-b.x)/T;b.vz=(z-b.z)/T;b.vy=0;p.face=Math.atan2(b.vx,b.vz);p.vx=p.vz=0;b.shot={kind,t:p.t,k,z,y,T};b.last=p.t;p.act={n:kind,t:0}};
+window.fly=(sec,draw=1)=>{const n=Math.round(sec*60);st.R.info.autoReset=false;for(let i=0;i<n;i++){const dt=st.slow/60,b=S.ball;if(sh){sh.t+=dt;const u=Math.min(1,sh.t/sh.T);[b.x,b.y,b.z]=sh.a.map((v,j)=>v+(sh.b[j]-v)*u);b.y+=Math.sin(u*Math.PI)*sh.T*1.6;for(const p of S.P)if(p.act)p.act.t+=dt;if(u>=1){sh=null;b.shot=null;S.phase='goal';S.t=0;st.net(Math.sign(b.x),b.y,b.z)}}st.sync(S,dt);st.dry=i<n-draw;st.R.info.reset();st.render(1/60)}st.dry=false};
+window.ready=1}catch(e){window.fail=String(e.stack||e)}
 </script>
