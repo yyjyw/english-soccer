@@ -1044,8 +1044,8 @@ export async function createStage(cv, onProgress = () => {}) {
         tl.set(b.x, max(0.9, b.y * 0.8), b.z);
         fovT = w ? 40 : 58;
       } else if (n === 1) {
-        tp.set(s * (F.L + 3.1), 1.7 + u * 0.8, -Math.sign(z || 1) * (F.GW * 0.55));
-        tl.set(b.x, max(1, b.y * 0.8 + 0.25), b.z);
+        tp.set(s * (F.L + 3.1), 2.2 + u * 0.5, -Math.sign(z || 1) * (F.GW * 0.55));
+        tl.set(min(b.x * s, F.L - 3) * s, max(1, b.y * 0.8 + 0.25), b.z);
         fovT = w ? 48 : 70;
       } else if (n === 2) {
         tp.set(b.x - s * 1.5, 1.5, max(-F.W - 1.2, min(F.W + 1.2, z + side * 10.5)));
@@ -1550,8 +1550,8 @@ export async function createStage(cv, onProgress = () => {}) {
       cine.rush = 0;
       if (leg) {
         // 골대 뒤에서 날아오는 공을 마주 본다
-        cP.set(s * (F.L + 3.4 + cine.t * 0.25), 1.5, -Math.sign(b.z || 1) * 2.7);
-        cL.set(b.x, max(1, b.y * 0.8), b.z);
+        cP.set(s * (F.L + 3.3), 2.35 + cine.t * 0.1, -Math.sign(cine.shot.z || 1) * 2.5);
+        cL.set(min(b.x * s, F.L - 5) * s, max(1, b.y * 0.8), b.z * 0.85);
         f = 46;
       } else {
         cP.set(s * (F.L - 9.5), 1.5, b.z * 0.4 + cine.side * 3.4);
