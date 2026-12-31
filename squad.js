@@ -231,7 +231,12 @@ export function fixLineup(ids) {
     };
   for (let i = 0; i < 11; i++) if (!out[i] && fits(member(src[i]), i)) put(i, member(src[i]));
   for (let i = 0; i < 11; i++) if (!out[i] && fits(member(LINEUP[i]), i)) put(i, member(LINEUP[i]));
-  for (let i = 0; i < 11; i++) if (!out[i]) put(i, MEMBERS.find((x) => fits(x, i)));
+  for (let i = 0; i < 11; i++)
+    if (!out[i])
+      put(
+        i,
+        MEMBERS.find((x) => fits(x, i)),
+      );
   return out;
 }
 /* 교체: slot 자리에 id 를 넣는다. 이미 뛰는 선수면 두 자리를 바꾼다. 주장과 관련된 교체는 { ok:false, why } */
