@@ -64,6 +64,20 @@ export function dreamStep(S, D, dt) {
       p.vx *= f;
       p.vz *= f;
     }
+  // 달려오던 선수끼리 겹치지 않게 밀어낸다. 공 가진 선수는 그대로 둔다
+  if (!S.sp)
+    for (let i = 0; i < S.P.length; i++)
+      for (let j = i + 1; j < S.P.length; j++) {
+        const p = S.P[i],
+          q = S.P[j],
+          x = q.x - p.x,
+          z = q.z - p.z,
+          l = hyp(x, z) || 0.01;
+        if (l > 1.25 || p.off || q.off) continue;
+        const m = (((1.25 - l) / l) * min(1, dt * 6)) / 2;
+        if (p.k !== k && p.i) ((p.x -= x * m), (p.z -= z * m));
+        if (q.k !== k && q.i) ((q.x += x * m), (q.z += z * m));
+      }
   snap(S);
   return d;
 }
@@ -90,8 +104,7 @@ export const gauge = (n, fill) =>
   `<div class="cg n${n}" role="img" aria-label="연속 정답 ${n}개">${CHAIN.slice(1)
     .map((c, i) => `<i class="${i < n ? 'on' : ''}${fill && i === n - 1 ? ' new' : ''}"><u></u><b>${c.ko}</b></i>`)
     .join('')}</div>`;
-export const css = `@layer flow{
-.cg{display:flex;gap:6px;margin:0 0 10px}
+export const css = `.cg{display:flex;gap:6px;margin:0 0 10px}
 .cg i{position:relative;flex:1;height:26px;border-radius:7px;overflow:hidden;background:#ffffff14;font-style:normal;display:grid;place-items:center}
 .cg i:nth-child(2){flex:1.2}.cg i:nth-child(3){flex:1.4}
 .cg u{position:absolute;inset:0;transform:scaleX(0);transform-origin:left;background:linear-gradient(90deg,#1fbf75,#62e6a4)}
@@ -115,5 +128,4 @@ export const css = `@layer flow{
 .tbl .me{background:#ffc93c26;color:#ffe08a}
 .cupr{display:flex;gap:8px;margin:0 0 10px}.cupr span{flex:1;padding:6px 8px;border-radius:7px;background:#ffffff14;font-size:14px}
 .cupr .ok{background:#1fbf7540}.cupr .on{outline:2px solid var(--gold)}
-@media(max-height:480px){.cg{margin-bottom:6px}.cg i{height:20px}.chs button{padding:8px 12px;font-size:17px}}
-}`;
+@media(max-height:480px){.cg{margin-bottom:6px}.cg i{height:20px}.chs button{padding:8px 12px;font-size:17px}}`;

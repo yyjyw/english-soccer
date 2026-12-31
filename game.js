@@ -30,11 +30,11 @@ try {
   bank = await import('./bank.js');
 } catch {}
 // 화면 담당 조각(ui.js)이 있으면 그 모양을 쓰고, 없으면 flow.js 의 간단한 모양을 쓴다
-let UI = {};
+let UX = {};
 try {
-  UI = await import('./ui.js');
+  UX = await import('./ui.js');
 } catch {}
-const chainBar = (n, fresh) => (UI.chainHTML ? UI.chainHTML(n) : gauge(n, fresh));
+const chainBar = (n, fresh) => (UX.chainHTML ? UX.chainHTML(n) : gauge(n, fresh));
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
 Object.assign(LINE, {
   power: [
@@ -444,7 +444,8 @@ const P = (h, full, side) => {
     p.innerHTML = h;
     p.scrollTop = 0;
     $('hud').classList.add('quiet');
-    st.CAM.lift(full ? 0 : innerHeight < 481 ? 0.12 : 0.2);
+    // 창이 가린 만큼 화면을 올려 선수가 창 위쪽에 보이게 한다
+    st.CAM.lift(full ? 0 : Math.max(0.1, Math.min(0.36, (p.offsetHeight / innerHeight) * 0.46)));
     menuCam();
     sound.duck(true);
   },
@@ -825,7 +826,11 @@ async function varTime() {
     f = S.P[v.k];
   const done = (ok) => {
     SIM.resolveVar(S, ok);
-    G.vv = null;
+    if (G.vv) {
+      G.vv = null;
+      st.CAM.match(S.ball.x, S.ball.z);
+      st.CAM.cut();
+    }
     busy = false;
   };
   if (!human(t)) return done(false);
@@ -842,8 +847,8 @@ async function varTime() {
   say('var', { k: v.k });
   await wait(1500);
   if (G !== g) return;
-  if (UI.varHTML && !G.vars && !G.vno) {
-    P(UI.varHTML({ name: PL(v.k).name, pen: v.pen, card: v.card }));
+  if (UX.varHTML && !G.vars && !G.vno) {
+    P(UX.varHTML({ name: PL(v.k).name, pen: v.pen, card: v.card }));
     await click('[data-x]');
     if (G !== g) return;
   }
@@ -1728,7 +1733,7 @@ const HOW = (e) =>
       ? '파워 슛'
       : e.kind === 'ace'
         ? '오버헤드 골'
-        : { head: '헤딩 골', reb: '리바운드 골', far: '중거리 골', fk: '프리킥 골', pen: '페널티 골' }[e.how] || '';
+        : { head: '헤딩 골', reb: '리바운드 골', far: '중거리 골', fk: '프리킥 골', pen: '페널티 골' }[e.how] || '골';
 /* 골 넣은 선수의 세리머니 */
 const doCele = (c, id) => {
   c.free();
@@ -2098,7 +2103,7 @@ async function shotTime() {
   G.shooter = k;
   slow = 1;
   st.charge?.(null);
-  resolveAsk(S, kind, kind === 'ace' ? o : { ...o, chain: n });
+  resolveAsk(S, kind, kind === 'ace' || !human(t) ? o : { ...o, chain: n });
   if (kind === 'stolen') G.shooter = null;
   G.pow[t] = 0;
   score();
