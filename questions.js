@@ -1,7 +1,7 @@
 /* [문제, 정답, 오답, 오답, 오답, 설명, 어려움(1)] */
 const BANK = {
   A2: {
-    ko: '초등',
+    ko: '초등 고학년',
     q: [
       ['She ___ to school every day.', 'goes', 'go', 'going', 'gone', 'She는 한 명이라 동사에 -es가 붙어요.'],
       ['What color is a banana?', 'yellow', 'purple', 'blue', 'black', '바나나는 노란색(yellow)이에요.'],
@@ -23,7 +23,7 @@ const BANK = {
       [
         'Tom is not here. He ___ in the park now.',
         'is playing',
-        'play',
+        'are playing',
         'plays',
         'played',
         'now(지금) 하고 있는 일은 is playing.',
@@ -76,11 +76,11 @@ const BANK = {
         1,
       ],
       [
-        'He stopped ___ because he wanted to live longer.',
-        'smoking',
-        'to smoke',
-        'smoke',
-        'smoked',
+        'He stopped ___ late because he wanted to feel better.',
+        'sleeping',
+        'to sleep',
+        'sleep',
+        'slept',
         'stop -ing: ~하던 것을 그만두다.',
         1,
       ],
