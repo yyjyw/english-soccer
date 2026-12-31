@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><title>dev</title><style>html,body,#v{margin:0;height:100%;background:#000}canvas{width:100%;height:100%;display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script><div id="v"><canvas id="cv"></canvas></div>
+<script type="module">
+// 화면만 빨리 찍는 개발용 페이지. tools/look.mjs 가 부른다.
+import {createStage} from './stage.js';import {newMatch,step,F} from './sim.js';
+try{const st=await createStage(document.getElementById('cv'));window.st=st;window.F=F;
+window.S=newMatch({len:90,level:['c3','c3'],seed:7});
+// sec초를 진행한다. 그리기는 마지막 몇 장만
+window.go=(sec,draw=1)=>{const n=Math.round(sec*60);for(let i=0;i<n;i++){if(S.phase==='ask')S.phase='play',S.ask=null;step(S,1/60);S.events.length=0;st.sync(S,1/60)}st.R.info.autoReset=false;for(let i=0;i<draw;i++){st.R.info.reset();st.render(1/60)}};
+window.cam=(name,...a)=>{st.CAM[name](...a);st.CAM.cut()};window.ready=1}catch(e){window.fail=String(e.stack||e)}
+</script>
