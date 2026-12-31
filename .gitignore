@@ -3,3 +3,10 @@ node_modules/
 build/
 .gradle/
 shots/
+# 서명 열쇠는 어떤 이름이든 올리지 않는다
+*.p12
+*.jks
+*.keystore
+*.pass
+__pycache__/
+javac.*.args
