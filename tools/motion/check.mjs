@@ -1,7 +1,24 @@
 // 움직임 검사: node tools/motion/check.mjs [초=30] [Hz=60] [씨앗=7]   브라우저 없이 경기를 돌려 잰다.
 // 재는 것: 디딤 중 발가락이 미끄러진 거리, 관절 각가속도, 관절 자리가 한 프레임에 튄 거리(속도 변화 x 프레임 시간)
 import { pathToFileURL } from 'url';
-const JN = ['Hips', 'Spine', 'Spine1', 'Chest', 'Neck', 'Head', 'ArmL', 'ForeL', 'ArmR', 'ForeR', 'LegL', 'ShinL', 'FootL', 'LegR', 'ShinR', 'FootR'],
+const JN = [
+    'Hips',
+    'Spine',
+    'Spine1',
+    'Chest',
+    'Neck',
+    'Head',
+    'ArmL',
+    'ForeL',
+    'ArmR',
+    'ForeR',
+    'LegL',
+    'ShinL',
+    'FootL',
+    'LegR',
+    'ShinR',
+    'FootR',
+  ],
   qv = (a, b) => {
     // a * inv(b) 의 회전 벡터
     const [ax, ay, az, aw] = a,
@@ -47,7 +64,14 @@ export function measure({ sim, make, drive, bones, sec = 30, hz = 60, seed = 7, 
       if (i % 2 === 0) {
         old = S.P.map((p) => [p.x, p.z]);
         step(S, 1 / 60);
-        D = { ...S, P: S.P.map((p, k) => (Math.hypot(p.x - old[k][0], p.z - old[k][1]) > 1 ? p : Object.assign(Object.create(p), { x: (p.x + old[k][0]) / 2, z: (p.z + old[k][1]) / 2 }))) };
+        D = {
+          ...S,
+          P: S.P.map((p, k) =>
+            Math.hypot(p.x - old[k][0], p.z - old[k][1]) > 1
+              ? p
+              : Object.assign(Object.create(p), { x: (p.x + old[k][0]) / 2, z: (p.z + old[k][1]) / 2 }),
+          ),
+        };
       }
     }
     S.events.length = 0;
@@ -57,7 +81,8 @@ export function measure({ sim, make, drive, bones, sec = 30, hz = 60, seed = 7, 
       drive(c, p, D, dt);
       watch?.(c, k, i * dt, D);
       const B = bones(c);
-      if (m.x != null && Math.hypot(p.x - m.x, p.z - m.z) > 1) Object.assign(m, { q: null, w: null, p: null, v: null, t: [], sl: [0, 0], n: [0, 0], skip: 0.5 * hz });
+      if (m.x != null && Math.hypot(p.x - m.x, p.z - m.z) > 1)
+        Object.assign(m, { q: null, w: null, p: null, v: null, t: [], sl: [0, 0], n: [0, 0], skip: 0.5 * hz });
       const bv = m.x == null ? 0 : Math.hypot(p.x - m.x, p.z - m.z) / dt;
       m.x = p.x;
       m.z = p.z;
@@ -84,7 +109,13 @@ export function measure({ sim, make, drive, bones, sec = 30, hz = 60, seed = 7, 
       ['L', 'R'].forEach((s, f) => {
         const t = [...B['Toe' + s].p],
           o = m.t[f];
-        if (o && on && t[1] < 0.0471 * 1.35 + 0.03 && Math.abs(t[1] - o[1]) * hz < 0.35 && Math.hypot(t[0] - o[0], t[2] - o[2]) < bv * 1.15 * dt + 0.002) {
+        if (
+          o &&
+          on &&
+          t[1] < 0.0471 * 1.35 + 0.03 &&
+          Math.abs(t[1] - o[1]) * hz < 0.35 &&
+          Math.hypot(t[0] - o[0], t[2] - o[2]) < bv * 1.15 * dt + 0.002
+        ) {
           // 몸보다 빨리 앞으로 가는 발은 떠서 넘어가는 발이라 뺀다
           const d = Math.hypot(t[0] - o[0], t[2] - o[2]);
           m.sl[f] += d;
@@ -105,7 +136,14 @@ export function measure({ sim, make, drive, bones, sec = 30, hz = 60, seed = 7, 
     by = {};
   for (const m of M) for (const [k, v] of Object.entries(m.c || {})) by[k] = +((by[k] || 0) + v).toFixed(2);
   return {
-    out: { Hz: hz, 씨앗: seed, '미끄럼 cm/s': +((pl / pt) * 100).toFixed(1), '디딤당 cm(중앙/90%)': Q(slides, 0.5) + ' / ' + Q(slides, 0.9), '각가속 rad/s2(99/99.9/최대)': [Q(acc, 0.99), Q(acc, 0.999), Q(acc, 1)].join(' / '), '튐 cm(99.9/최대)': Q(pop, 0.999) + ' / ' + Q(pop, 1) },
+    out: {
+      Hz: hz,
+      씨앗: seed,
+      '미끄럼 cm/s': +((pl / pt) * 100).toFixed(1),
+      '디딤당 cm(중앙/90%)': Q(slides, 0.5) + ' / ' + Q(slides, 0.9),
+      '각가속 rad/s2(99/99.9/최대)': [Q(acc, 0.99), Q(acc, 0.999), Q(acc, 1)].join(' / '),
+      '튐 cm(99.9/최대)': Q(pop, 0.999) + ' / ' + Q(pop, 1),
+    },
     hot,
     by,
   };
@@ -147,14 +185,38 @@ export const rig = (A, BN, J) => (c) => {
   return o;
 };
 export async function setup(dir = '../../') {
-  const [an, sim, { PL }] = await Promise.all(['anim.js', 'sim.js', 'players.js'].map((f) => import(new URL(dir + f, import.meta.url)))),
+  const [an, sim, { PL }] = await Promise.all(
+      ['anim.js', 'sim.js', 'players.js'].map((f) => import(new URL(dir + f, import.meta.url))),
+    ),
     J = PL.q.m.joints,
     make = (k, gk) => {
       const root = { position: { x: 0, y: 0, z: 0 }, rotation: { y: 0 }, scale: { y: 1 } },
         A = an.createAnimator({ joints: J, root, gk, seed: (k * 0.37) % 1 });
-      return { root, gk, anim: A, bones: [], act: A.act, stop: A.stop, over: A.over, update: A.update, set look(v) { A.look = v; }, set idle(v) { A.idle = v; } };
+      return {
+        root,
+        gk,
+        anim: A,
+        bones: [],
+        act: A.act,
+        stop: A.stop,
+        over: A.over,
+        update: A.update,
+        set look(v) {
+          A.look = v;
+        },
+        set idle(v) {
+          A.idle = v;
+        },
+      };
     };
-  return { an, sim, J, make, bones: rig(an, an.BN, J), drive: (c, p, S, dt) => an.drive(c, p, S, dt, { ball: S.ball, lefty: p.k % 5 === 3 }) };
+  return {
+    an,
+    sim,
+    J,
+    make,
+    bones: rig(an, an.BN, J),
+    drive: (c, p, S, dt) => an.drive(c, p, S, dt, { ball: S.ball, lefty: p.k % 5 === 3 }),
+  };
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [sec, hz, seed] = [process.argv[2] || 30, process.argv[3] || 60, process.argv[4] || 7].map(Number),
@@ -163,7 +225,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(JSON.stringify(r.out, null, 1));
   if (process.env.HOT) {
     r.hot.sort((a, b) => b[process.env.HOT === 'pop' ? 1 : 0] - a[process.env.HOT === 'pop' ? 1 : 0]);
-    console.log(r.hot.slice(0, 25).map((x) => x.join(' ')).join('\n'));
+    console.log(
+      r.hot
+        .slice(0, 25)
+        .map((x) => x.join(' '))
+        .join('\n'),
+    );
     console.log('미끄러진 거리(m)', r.by);
   }
 }

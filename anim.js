@@ -13,7 +13,9 @@ export const BN = (
 export const BI = Object.fromEntries(BN.map((b, i) => [b, i]));
 const NB = 22,
   PAR = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 3, 10, 11, 12, 0, 14, 15, 16, 0, 18, 19, 20],
-  MIR = BN.map((b) => (/^(Clav|Arm|Fore|Hand|Leg|Shin|Foot|Toe)[LR]$/.test(b) ? BI[b.slice(0, -1) + (b.at(-1) === 'L' ? 'R' : 'L')] : BI[b]));
+  MIR = BN.map((b) =>
+    /^(Clav|Arm|Fore|Hand|Leg|Shin|Foot|Toe)[LR]$/.test(b) ? BI[b.slice(0, -1) + (b.at(-1) === 'L' ? 'R' : 'L')] : BI[b],
+  );
 // ── 동작 자료 ──
 const CL = {};
 {
@@ -168,15 +170,18 @@ export class Pose {
       q[d + 2] = zz * l;
       q[d + 3] = w * l;
     }
-    for (let k = 0; k < 3; k++) this.h[k] = (c.h[z * 3 + k] * wz + c.h[a * 3 + k] * wa + c.h[b * 3 + k] * wb + c.h[e * 3 + k] * we) / 8000;
-    for (let k = 0; k < 2; k++) this.r[k * 2] = (c.r[z * 2 + k] * wz + c.r[a * 2 + k] * wa + c.r[b * 2 + k] * wb + c.r[e * 2 + k] * we) / 4000;
+    for (let k = 0; k < 3; k++)
+      this.h[k] = (c.h[z * 3 + k] * wz + c.h[a * 3 + k] * wa + c.h[b * 3 + k] * wb + c.h[e * 3 + k] * we) / 8000;
+    for (let k = 0; k < 2; k++)
+      this.r[k * 2] = (c.r[z * 2 + k] * wz + c.r[a * 2 + k] * wa + c.r[b * 2 + k] * wb + c.r[e * 2 + k] * we) / 4000;
     if (mir) {
       this.h[0] *= -1;
       this.r[0] *= -1;
     }
     return this;
   }
-  mix(o, w, mask) {
+  // side: 앞 프레임의 두 자세를 기억하는 배열(거의 반 바퀴 차이 나는 두 자세를 섞을 때 도는 쪽이 뒤집히지 않게)
+  mix(o, w, mask, side) {
     if (w <= 0) return this;
     const a = this.q,
       b = o.q;
@@ -184,7 +189,19 @@ export class Pose {
       const m = mask ? w * mask[j] : w;
       if (m <= 0) continue;
       const d = j * 4,
-        g = a[d] * b[d] + a[d + 1] * b[d + 1] + a[d + 2] * b[d + 2] + a[d + 3] * b[d + 3] < 0 ? -m : m,
+        dot = (p, q, e = d) => p[d] * q[e] + p[d + 1] * q[e + 1] + p[d + 2] * q[e + 2] + p[d + 3] * q[e + 3];
+      let neg = dot(a, b) < 0;
+      if (side) {
+        // 두 자세를 저마다 앞 프레임에서 이어지는 부호로 두고 섞는다
+        const e = d + NB * 4;
+        if (side[NB * 8]) neg = dot(a, side) < 0 !== dot(b, side, e) < 0;
+        const sa = side[NB * 8] && dot(a, side) < 0 ? -1 : 1;
+        for (let i = 0; i < 4; i++) {
+          side[d + i] = a[d + i] * sa;
+          side[e + i] = b[d + i] * (neg ? -sa : sa);
+        }
+      }
+      const g = neg ? -m : m,
         n = 1 - m,
         x = a[d] * n + b[d] * g,
         y = a[d + 1] * n + b[d + 1] * g,
@@ -196,6 +213,7 @@ export class Pose {
       a[d + 2] = z * l;
       a[d + 3] = v * l;
     }
+    if (side) side[NB * 8] = 1;
     const m = mask ? w * mask[0] : w;
     for (let k = 0; k < 3; k++) {
       this.h[k] += (o.h[k] - this.h[k]) * m;
@@ -215,7 +233,9 @@ export const MASK = {
   up: mk((b) => (/^(Clav|Arm|Fore|Hand)/.test(b) ? 1 : /^(Chest|Spine1)/.test(b) ? 0.35 : 0)),
   arms: mk((b) => (/^(Arm|Fore|Hand)/.test(b) ? 1 : 0)),
   // 달리며 차기: 차는 다리(오른쪽)와 윗몸만
-  kickR: mk((b) => (/R$/.test(b) && /^(Leg|Shin|Foot|Toe)/.test(b) ? 1 : /^(Leg|Shin|Foot|Toe)/.test(b) ? 0 : b === 'Hips' ? 0.4 : 0.75)),
+  kickR: mk((b) =>
+    /R$/.test(b) && /^(Leg|Shin|Foot|Toe)/.test(b) ? 1 : /^(Leg|Shin|Foot|Toe)/.test(b) ? 0 : b === 'Hips' ? 0.4 : 0.75,
+  ),
 };
 MASK.kickL = MASK.kickR.map((_, i) => MASK.kickR[MIR[i]]);
 // ── 스프링: 정확한 해. hl 은 반으로 줄어드는 시간(초) ──
@@ -242,7 +262,12 @@ const decay = (o, v, hl, dt) => {
 };
 // ── 달리기 단계 ──
 const FWD = ['walk', 'jog', 'run', 'sprint'].map((n) => CL[n]),
-  ctd = (c) => [wrap((c.ct[0][0] || 0) * 2 * PI) / (2 * PI), c.ct[0][1], wrap((c.ct[1][0] - 0.5) * 2 * PI) / (2 * PI), c.ct[1][1]];
+  ctd = (c) => [
+    wrap((c.ct[0][0] || 0) * 2 * PI) / (2 * PI),
+    c.ct[0][1],
+    wrap((c.ct[1][0] - 0.5) * 2 * PI) / (2 * PI),
+    c.ct[1][1],
+  ];
 for (const c of [...FWD, CL.back, CL.backrun, CL.side]) c.cd = ctd(c);
 const TMP = new Pose(),
   T2 = new Pose(),
@@ -257,9 +282,34 @@ const TMP = new Pose(),
 // 땅에 닿지 않은 것으로 볼 구간(앞에서부터 초). 미끄러지거나 누워 있는 동안
 const FREE = { slide: 0.95, fall: 1.35, over: 1.35, dive: 9, divelo: 9, riseside: 0.5, knee: 9, flip: 1.05 };
 // 몸 이동을 자료 그대로 따르는 정도(미터 제한)
-const ROOT = { shoot: 0.5, shoot2: 0.5, pass: 0.4, tackle: 0.4, slide: 0.5, fall: 0.8, over: 0.6, flip: 1.5, twist: 0.8, stumble: 0.3 };
+const ROOT = {
+  shoot: 0.5,
+  shoot2: 0.5,
+  pass: 0.4,
+  tackle: 0.4,
+  slide: 0.5,
+  fall: 0.8,
+  over: 0.6,
+  flip: 1.5,
+  twist: 0.8,
+  stumble: 0.3,
+};
 // 고개로 공을 보는 정도
-const LOOK = { shoot: 0.5, shoot2: 0.5, pass: 0.6, tackle: 0.8, stumble: 0.5, gkthrow: 0.4, throw: 0.4, slide: 0.5, chest: 0.3, clap: 0.7, catchlo: 0.3, catchmid: 0.3, riseside: 0.7 };
+const LOOK = {
+  shoot: 0.5,
+  shoot2: 0.5,
+  pass: 0.6,
+  tackle: 0.8,
+  stumble: 0.5,
+  gkthrow: 0.4,
+  throw: 0.4,
+  slide: 0.5,
+  chest: 0.3,
+  clap: 0.7,
+  catchlo: 0.3,
+  catchmid: 0.3,
+  riseside: 0.7,
+};
 
 /* joints: 기본 자세 관절 자리(22개), root: {position,rotation,scale}, tilt: 바깥에서 기울이는 그룹(없어도 됨) */
 export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk = false, idle, seed = Math.random() }) {
@@ -306,6 +356,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     drop = [0, 0],
     gkw = [0, 0],
     sg = [0, 0],
+    sdW = [0, 0], // 옆걸음 비율
     bd = [0.6, 0],
     fo = [0, 0], // 규칙의 자리에서 벗어난 만큼
     act0 = V3(),
@@ -365,9 +416,10 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
   };
   // ── 달리기 섞기 ──
   const wf = [0, 0, 0, 0];
+  let sdT = 0;
   const loco = { s: 0, w: 0, D: 1.46, wb: 0, wsd: 0, sd: 1, bk: 0 };
   // 속도로 섞는 비율을 정한다
-  function gauge(vf, vs) {
+  function gauge(vf, vs, dt) {
     const s0 = hypot(vf, vs),
       th = atan2(vs, vf),
       s = sg[0]; // 자세를 섞는 빠르기는 한 번 더 부드럽게
@@ -379,8 +431,16 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
         trans(0.09);
       }
     }
-    loco.wsd = ss(0.7, 1.25, abs(sin(th))) * (1 - ss(2.2, 3.4, s)) * ss(0.05, 0.3, s);
-    loco.sd = vs >= 0 ? 1 : -1;
+    // 거의 멈춘 순간에는 방향이 없으므로 쓰던 비율을 지킨다
+    if (s0 > 0.12 || first) sdT = ss(0.7, 1.25, abs(sin(th))) * (1 - ss(2.2, 3.4, s));
+    if (first) sdW[0] = sdT;
+    loco.wsd = cl(spring(sdW, sdT, 0.05, dt), 0, 1) * ss(0.05, 0.3, s);
+    if (loco.wsd < 0.002) loco.wsd = 0;
+    // 옆걸음은 좌우를 뒤집은 자료라서 바뀌는 순간을 이어 붙인다
+    if (vs * loco.sd < 0 && (abs(vs) > 0.12 || loco.wsd < 0.02)) {
+      loco.sd = -loco.sd;
+      if (loco.wsd * loco.w > 0.02) trans(0.1);
+    }
     const lean = back ? wrap(th - PI) : th;
     hipY = cl(lean, -1.35, 1.35) * ss(0.1, 0.7, s) * (1 - loco.wsd);
     if (back) {
@@ -491,8 +551,13 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     if (act && !act.dying) {
       const t = act.t + dT * act.rate;
       T3.read(act.c, t, act.mir);
-      if (act.c2) T3.mix(TMP.read(act.c2, t, act.mir), act.w2);
+      if (act.c2) T3.mix(TMP.read(act.c2, t, act.mir), act.w2, null, (act.sd ??= new Float64Array(NB * 8 + 1)));
       out.mix(T3, 1, act.mask);
+    }
+    if (act?.lift) {
+      // 높은 공: 닿는 순간에 가장 높게 더 뛴다
+      const u = cl((act.t + dT * act.rate - act.c.hit) / 0.32, -1, 1);
+      out.h[1] += act.lift * (1 - u * u) ** 2;
     }
     out.h[0] *= HR;
     out.h[1] *= HR;
@@ -528,9 +593,42 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
   }
   Object.assign(api, {
     // 동작 하나를 시작한다. speed 배속, from 시작(초), fade/out 들어가고 나오는 시간, hold 끝 자세로 멈춤, mir 좌우 바꿈
-    act(n, { speed = 1, from = 0, fade = 0.12, out = 0.22, hold = false, mir = false, mask = null, end = null, lower = false, c2 = null, w2 = 0 } = {}) {
+    act(
+      n,
+      {
+        speed = 1,
+        from = 0,
+        fade = 0.12,
+        out = 0.22,
+        hold = false,
+        mir = false,
+        mask = null,
+        end = null,
+        lower = false,
+        c2 = null,
+        w2 = 0,
+      } = {},
+    ) {
       const c = CL[n] || CL.ready;
-      act = { c, n, t: from, speed, rate: speed, fade, out, hold, mir, mask, lower, w: 1, end: end ?? c.dur, c2: c2 && CL[c2], w2, r0: null, abs: null };
+      act = {
+        c,
+        n,
+        t: from,
+        speed,
+        rate: speed,
+        fade,
+        out,
+        hold,
+        mir,
+        mask,
+        lower,
+        w: 1,
+        end: end ?? c.dur,
+        c2: c2 && CL[c2],
+        w2,
+        r0: null,
+        abs: null,
+      };
       if (c.loop && !hold) act.end = end ?? 1e9;
       trans(cl(fade * 0.8, 0.045, 0.2));
       return act;
@@ -555,13 +653,17 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
       spin = { s, T, t: 0 };
     },
     // 자리를 옮긴 뒤(킥오프 등) 섞지 않고 새로 시작
+    // 자리를 옮긴 뒤(다시 차기 시작 등) 하던 동작과 남은 흔들림을 모두 지운다
     reset() {
       first = true;
-    },
-    get act_() {
-      return act;
+      act = ov = spin = null;
+      ovW[0] = ovW[1] = 0;
+      pend = 0;
+      api.d = api.ball = null;
     },
   });
+  // 읽을 때마다 지금 값을 준다(Object.assign 은 getter 를 한 번만 읽어 버린다)
+  Object.defineProperty(api, 'act_', { get: () => act });
   // ── IK 준비: 지금 자세의 다리 자리(뿌리 기준) ──
   const fk = (j) => {
     const p = PAR[j];
@@ -595,6 +697,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
       ohv.fill(0);
       act0.fill(0);
       actv.fill(0);
+      if (act?.abs) act = null; // 다이빙은 옛 자리에 묶여 있다
       first = true;
       px = x;
       pz = z;
@@ -680,7 +783,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     // ── 달리기 ──
     if (first) sg[0] = hypot(vf, vs);
     spring(sg, hypot(vf, vs), 0.085, dt);
-    const s = gauge(vf, vs);
+    const s = gauge(vf, vs, dt);
     if (api.idle !== idNow) {
       if (idNow) trans(0.13);
       idNow = api.idle;
@@ -1016,7 +1119,8 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
         const fw = 1 - ss(0.42, 0.66, hypot(tx - hx, ty - hyy, tz - hz) / M);
         if (fw > 0)
           for (let j = b * 4; j < b * 4 + 12; j += 4) {
-            const w = out[j] * O.q[j] + out[j + 1] * O.q[j + 1] + out[j + 2] * O.q[j + 2] + out[j + 3] * O.q[j + 3] < 0 ? -fw : fw;
+            const w =
+              out[j] * O.q[j] + out[j + 1] * O.q[j + 1] + out[j + 2] * O.q[j + 2] + out[j + 3] * O.q[j + 3] < 0 ? -fw : fw;
             let l = 0;
             for (let i = j; i < j + 4; i++) l += (out[i] = out[i] * (1 - fw) + O.q[i] * w) ** 2;
             l = 1 / sqrt(l);
@@ -1094,7 +1198,8 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     trans(0.07);
   };
   api.loco = loco;
-api.info = (k = 0) => 'loco' + (feet[k].on ? (feet[k].st >= 0 ? '-옮김' : '-붙음') : '-뜸') + Math.round(loco.s) + (back ? 'b' : '');
+  api.info = (k = 0) =>
+    'loco' + (feet[k].on ? (feet[k].st >= 0 ? '-옮김' : '-붙음') : '-뜸') + Math.round(loco.s) + (back ? 'b' : '');
   api.bd = bd;
   return api;
 }
@@ -1103,7 +1208,15 @@ api.info = (k = 0) => 'loco' + (feet[k].on ? (feet[k].st >= 0 ? '-옮김' : '-�
 // c: makePlayer 가 준 선수(api). 자리, 방향, 동작 고르기, 다이빙, 공 닿는 순간까지 모두 맡는다.
 // opt: {ball: 화면 공 자리(고개가 따라간다), lefty}. 돌려주는 값: 이번에 새로 시작한 동작 이름 또는 null
 // c.anim.ball: 화면에서 공을 그릴 자리 {x,y,z,w}. w 만큼 실제 공 자리에서 옮겨 그리면 발에 닿아 보인다
-const KICKS = { kick: 'shoot', super: 'shoot2', power: 'shoot2', legend: 'shoot2', good: 'shoot', weak: 'pass', volley: 'volley' };
+const KICKS = {
+  kick: 'shoot',
+  super: 'shoot2',
+  power: 'shoot2',
+  legend: 'shoot2',
+  good: 'shoot',
+  weak: 'pass',
+  volley: 'volley',
+};
 export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
   const A = c.anim,
     D = (A.d ??= { last: null, T: 0, ov: null, hold: null, dive: 0, wx: 0 }),
@@ -1117,8 +1230,9 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
     own = b.owner === p.k && !b.shot,
     thr = S.sp?.type === 'throw' && S.sp.k === p.k && own && !asking;
   let began = null;
-  R.position.x = p.x;
-  R.position.z = p.z;
+  if (hypot(p.x - (D.x ?? p.x), p.z - (D.z ?? p.z)) > 1.6 + 16 * dt) D.face = D.b = D.ball = null; // 순간 이동
+  D.x = R.position.x = p.x;
+  D.z = R.position.z = p.z;
   // 공이 없고 천천히 움직일 때는 공 쪽을 보며 옆·뒷걸음을 친다
   let face = p.face;
   if (p.i && !own && !a && ball && !p.off && moving) {
@@ -1181,17 +1295,29 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
         go('gkthrow', { from: 0.2, speed: 1.15, fade: 0.08, out: 0.3 });
         D.ball = { t: 0, hit: 0.2, hand: lefty ? 'L' : 'R', k: 1 };
       }
-    } else if (KICKS[n]) hit(KICKS[n], n === 'weak' ? 0.14 : 0.16, { speed: KICKS[n] === 'shoot2' ? 1.1 : 1.15, end: KICKS[n] === 'shoot2' ? 1.15 : 1.25 });
+    } else if (KICKS[n])
+      hit(KICKS[n], n === 'weak' ? 0.14 : 0.16, {
+        speed: KICKS[n] === 'shoot2' ? 1.1 : 1.15,
+        end: KICKS[n] === 'shoot2' ? 1.15 : 1.25,
+      });
     else if (n === 'over') go('over', { from: 0.0, speed: 0.95, fade: 0.08 });
     else if (n === 'head') go('header', { from: 0.3, speed: 1, fade: 0.09 });
     else if (n === 'chest') go('chest', { fade: 0.08 });
-    else if (n === 'tackle') go('tackle', { speed: 1.05, from: 0.04, fade: 0.07, mir: lefty, ...(v > 3 ? { mask: lefty ? MASK.kickL : MASK.kickR, lower: true, end: 0.62 } : {}) });
+    else if (n === 'tackle')
+      go('tackle', {
+        speed: 1.05,
+        from: 0.04,
+        fade: 0.07,
+        mir: lefty,
+        ...(v > 3 ? { mask: lefty ? MASK.kickL : MASK.kickR, lower: true, end: 0.62 } : {}),
+      });
     else if (n === 'slide') go('slide', { from: 0.05, fade: 0.07, out: 0.3 });
     else if (n === 'spin') {
       A.spin(a.s, 0.42);
       began = 'spin';
     } else if (n === 'wrong') go('stumble', { fade: 0.09, mir: p.k % 2 === 1 });
-    else if (n === 'hit') go(S.phase === 'kick' || p.stun > 0.9 || p.off ? 'fall' : 'stumble', { speed: 1.25, fade: 0.08, out: 0.3 });
+    else if (n === 'hit')
+      go(S.phase === 'kick' || p.stun > 0.9 || p.off ? 'fall' : 'stumble', { speed: 1.25, fade: 0.08, out: 0.3 });
     D.last = a;
     D.wind = 0;
     D.w = null;
@@ -1213,18 +1339,31 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
       sd = sign(-dz * sin(p.face)) || 1,
       yb = (d.y ?? 1) / scale;
     if (abs(dz) < 0.85) {
-      const n = yb > 1.25 ? 'catchhi' : yb > 0.62 ? 'catchmid' : 'catchlo',
-        H = CL[n].hit,
-        sp = max(1, H / T);
-      go(n, { speed: min(sp, 1.8), from: max(0, H - T * 1.8), fade: 0.07, out: 0.3 });
-      D.dive = 1;
+      const n = yb > 1.45 ? 'catchhi' : yb > 0.62 ? 'catchmid' : 'catchlo',
+        H = n === 'catchlo' ? 0.2 : CL[n].hit,
+        sp = max(0.8, H / T);
+      // 공이 아직 멀면 자세를 잡고 기다린다
+      const wait = T > H / 0.8 + dt;
+      const act = wait ? {} : go(n, { speed: min(sp, 1.8), from: max(0, H - T * 1.8), fade: 0.07, out: 0.3 });
+      act.lift = n === 'catchhi' ? cl(yb - 2.08, -0.4, 0.5) : n === 'catchmid' ? cl(yb - 1.09, -0.28, 0.36) : 0;
+      if (!wait) D.dive = 1;
     } else {
       const H = 0.4,
-        sp = cl(H / T, 0.75, 1.7),
+        sp = cl(H / T, 0.62, 1.7),
         t0 = max(0, H - T * sp),
         r0 = new Pose().read(CL.divelo, t0, sd < 0).r[0],
-        k = cl((abs(dz) / scale - 0.9) / max(0.3, 1.1 - abs(r0)), 0.1, 2.4),
-        act = go('divelo', { speed: sp, from: t0, fade: 0.07, hold: true, end: 0.92, mir: sd < 0, c2: 'dive', w2: cl((yb - 0.42) / 0.86, 0, 1) });
+        k = cl((abs(dz) / scale - 0.84) / max(0.35, abs(r0)), -0.15, 2.6),
+        act = go('divelo', {
+          speed: sp,
+          from: t0,
+          fade: 0.07,
+          hold: true,
+          end: 0.92,
+          mir: sd < 0,
+          c2: 'dive',
+          w2: cl((yb - 0.42) / 0.86, 0, 1),
+        });
+      act.lift = cl(yb - 1.28, 0, 0.75);
       act.yaw = p.face;
       act.abs = [p.x + A.lag[0], p.z + A.lag[2], k, r0];
       D.dive = 2;
@@ -1254,13 +1393,20 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
     D.sit = 0;
     A.stop(0.3);
   }
-  c.idle = c.gk ? (S.phase === 'play' || S.phase === 'ask' || b.shot ? 'gk' : 'stand') : S.phase === 'goal' || S.phase === 'end' ? 'stand' : 'ready';
+  c.idle = c.gk
+    ? S.phase === 'play' || S.phase === 'ask' || b.shot
+      ? 'gk'
+      : 'stand'
+    : S.phase === 'goal' || S.phase === 'end'
+      ? 'stand'
+      : 'ready';
   c.update(dt * D.slow, moving ? v : 0, R.rotation.y);
   // ── 화면 공 ──
   const yaw = A.yaw,
     sy = sin(yaw),
     cy = cos(yaw),
-    put = (lx, y, lz, w_) => (A.ball = { x: p.x + A.lag[0] + (lx * cy + lz * sy) * scale, y, z: p.z + A.lag[2] + (-lx * sy + lz * cy) * scale, w: w_ });
+    put = (lx, y, lz, w_) =>
+      (A.ball = { x: p.x + A.lag[0] + (lx * cy + lz * sy) * scale, y, z: p.z + A.lag[2] + (-lx * sy + lz * cy) * scale, w: w_ });
   A.ball = null;
   if (D.w && wind) {
     // 문제 푸는 동안 공은 디딤발 옆에
