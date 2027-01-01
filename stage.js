@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { F, SPOT, N as TEAM } from './sim.js';
 import * as People from './people.js';
+import { drive } from './anim.js';
 import { buildArena, buildCrowd, envScene } from './arena.js';
 import { CLUBS, gkKit } from './clubs.js';
 import { makePost } from './post.js';
@@ -22,17 +23,14 @@ const canvas = (w, h, f) => {
   return t;
 };
 const BR = 0.21;
-// 얼굴 원본은 10종. 두 팀 22명은 [얼굴, 변형 번호]로 서로 다르게 만든다
+// 선발 22명 모두 다른 골격과 얼굴을 쓴다. 교체 선수도 등번호를 따라간다.
 export const LINE = [
-    ['bruno','arthur','robin','oscar','rocky','victor','jay','arthur','luna','leo','robin'],
-    ['rocky', 'oscar', 'jay', 'mia', 'victor', 'arthur', 'leo', 'luna', 'bruno', 'robin', 'jay'],
+    ['bruno', 'arthur', 'robin', 'oscar', 'rocky', 'victor', 'jay', 'theo', 'nari', 'minho', 'joon'],
+    ['hugo', 'dante', 'kofi', 'mia', 'emil', 'tariq', 'leo', 'luna', 'ravi', 'finn', 'zoe'],
   ],
-  VARIANT = [
-    [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2],
-    [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2],
-  ],
+  RESERVE = { 12: 'finn', 14: 'sora', 15: 'hugo', 16: 'ella', 18: 'leo' },
   NO = [
-    [1, 4, 7, 8, 10, 2, 3, 5, 6, 9, 11],
+    [1, 2, 4, 5, 3, 6, 8, 7, 11, 10, 9],
     [1, 5, 7, 8, 9, 2, 3, 4, 6, 10, 11],
   ],
   // 왼발잡이인 자리
@@ -146,7 +144,7 @@ export async function createStage(cv, onProgress = () => {}) {
   R.toneMappingExposure = EXP;
   const scene = new THREE.Scene(),
     cam = new THREE.PerspectiveCamera(36, 1, 0.3, 480);
-  scene.fog = new THREE.Fog('#0e1730', 85, 380);
+  scene.fog = new THREE.FogExp2('#253553', 0.0068);
   await Promise.all([
     loadPeople((v) => onProgress(v * 0.3)),
     document.fonts?.load?.('700 40px "Barlow Condensed"').catch(() => {}),
@@ -158,7 +156,7 @@ export async function createStage(cv, onProgress = () => {}) {
     pm.dispose();
   }
   // 야간 조명탑 네 방향. 가장 센 하나만 진짜 그림자를 만들고 나머지 셋의 그림자는 잔디 위에 옅게 그린다
-  scene.add(new THREE.HemisphereLight('#a9c0f0', '#35552a', 0.5));
+  scene.add(new THREE.HemisphereLight('#bacff5', '#486038', 0.44));
   const DL = (c, i, x, y, z, sh) => {
     const l = new THREE.DirectionalLight(c, i);
     l.position.set(x, y, z);
@@ -173,8 +171,8 @@ export async function createStage(cv, onProgress = () => {}) {
     scene.add(l, l.target);
     return l;
   };
-  const key = DL('#fff4e2', 2.75, -24, 40, 22, TIER[tier].sh),
-    soft = [DL('#dfeaff', 1.5, 27, 36, -19), DL('#e6efff', 0.9, 22, 30, 27), DL('#ffeed8', 0.6, -22, 32, -26)];
+  const key = DL('#fff1d8', 3.15, -24, 40, 22, TIER[tier].sh),
+    soft = [DL('#c6ddff', 1.95, 22, 22, -31), DL('#e6efff', 0.62, 22, 30, 27), DL('#ffeed8', 0.48, -22, 32, -26)];
   // 강한 슛의 공이 잔디와 선수를 비추는 빛. 도중에 더하면 셰이더를 다시 만들어 멈칫하므로 처음부터 둔다
   const glow = low ? null : new THREE.PointLight('#ff9a3a', 0, 16, 1.6);
   if (glow) scene.add(glow);
@@ -197,6 +195,7 @@ export async function createStage(cv, onProgress = () => {}) {
     );
   ball.castShadow = true;
   scene.add(ball);
+  AR.ball = ball;
   // 발밑 그늘
   const blobT = canvas(64, 64, (g) => {
       const q = g.createRadialGradient(32, 32, 1, 32, 32, 31);
@@ -289,7 +288,7 @@ export async function createStage(cv, onProgress = () => {}) {
         o.frustumCulled = true;
       }
     });
-  function makeChar(id, team, no, gk, variant = 0, lefty = false) {
+  function makeChar(id, team, no, gk, lefty = false) {
     const p = makePlayer(id, {
       kit: gk ? gkKit(team, KM[1 - team]) : KM[team].kit,
       no,
@@ -297,7 +296,6 @@ export async function createStage(cv, onProgress = () => {}) {
       gk,
       low: tier !== 'high',
       tier,
-      variant,
       lod: true,
     });
     bound(p);
@@ -330,6 +328,8 @@ export async function createStage(cv, onProgress = () => {}) {
       ring,
       p,
       id,
+      pose: {},
+      driver: { lefty, ball: ball.position },
       lod: 0,
       vis: true,
       skip: 0,
@@ -342,6 +342,8 @@ export async function createStage(cv, onProgress = () => {}) {
       play: kick,
       free() {
         hold = 0;
+        p.anim.vel = p.anim.d = p.anim.ball = null;
+        p.anim.lod = 0;
         p.over(null);
         p.stop(0.25);
       },
@@ -363,7 +365,7 @@ export async function createStage(cv, onProgress = () => {}) {
   const chars = [];
   for (const t of [0, 1])
     for (let i = 0; i < TEAM; i++) {
-      chars.push(makeChar(LINE[t][i], t, NO[t][i], !i, VARIANT[t][i], LEFTY[t].includes(i)));
+      chars.push(makeChar(LINE[t][i], t, NO[t][i], !i, LEFTY[t].includes(i)));
       onProgress(0.42 + (0.38 * chars.length) / (TEAM * 2));
       if (i & 1) await new Promise((r) => setTimeout(r));
     }
@@ -1016,7 +1018,7 @@ export async function createStage(cv, onProgress = () => {}) {
           1 + min(0.13, max(0, sp - 13) * 0.009) + min(0.08, bv.y * 0.012) - 0.09 * max(0, min(1, (abs(x) - F.L * 0.55) / 9));
       } else zoom = 1;
       const f = v ? 46 : 27,
-        D = (v ? 27 : max(1, 1.62 / a) * 31.5) * zm * zoom,
+        D = (v ? 27 : max(1, 1.62 / a) * 30.3) * zm * zoom,
         hw = D * Math.tan((f * PI) / 360) * a,
         lim = max(0, F.L + 4.2 - hw),
         cx = max(-lim, min(lim, x * 0.97)),
@@ -1024,7 +1026,9 @@ export async function createStage(cv, onProgress = () => {}) {
       hand = 0.35;
       lag = 0.5;
       deepT = 0.22;
-      tp.set(cx * 0.94, D * 0.43 + 0.6, cz * 0.86 + D * 0.903);
+      // 중계석에서 공을 따라 회전하되 골대가 화면 가장자리에서 잘리지 않게 한다.
+      const pan = v ? 0 : cx * 0.18;
+      tp.set(cx - pan, D * 0.465 + 0.6, cz * 0.88 + D * 0.885);
       tl.set(cx, 0.6 + y, cz);
       fovT = f;
     },
@@ -1109,8 +1113,8 @@ export async function createStage(cv, onProgress = () => {}) {
         fovT = v ? 52 : 40;
       } else {
         const s = sin(t * 0.16);
-        tp.set(s * 1.5, 1.55, 12.6);
-        tl.set(s * 0.15, v ? 1.75 : 1.42, 3.4);
+        tp.set(s * 1.22, 1.42 + cos(t * 0.16) * 0.08, 12.46 + 0.14 * cos(t * 0.19));
+        tl.set(s * 0.38, v ? 1.75 : 1.30, 4.2);
         fovT = v ? 66 : 34;
       }
     },
@@ -1254,10 +1258,6 @@ export async function createStage(cv, onProgress = () => {}) {
         // 경계에서 왔다 갔다 하지 않게 여유를 둔다
         if (n !== c.lod && (n < c.lod ? px > [230, 95][n] * 1.1 : px < [230, 95][n - 1] * 0.9)) {
           c.lod = n;
-          if (c.p.setLod) {
-            c.p.setLod(n);
-            bound(c.p);
-          }
         }
       }
     };
@@ -1393,20 +1393,7 @@ export async function createStage(cv, onProgress = () => {}) {
     setBlob(n, ball.position.x, ball.position.z, max(0, ball.position.y - BR), ball.visible ? 0.8 * api.big : 0);
     blobs.instanceMatrix.needsUpdate = fan.instanceMatrix.needsUpdate = true;
   };
-  // 동작 이름 → 실제 동작
-  const MV = {
-    pass: ['pass', { speed: 1.35, from: 0.26, fade: 0.06, out: 0.3, end: 1.05 }],
-    kick: ['shoot', { speed: 1.25, from: 0.44, fade: 0.06, out: 0.32, end: 1.3 }],
-    super: ['shoot2', { speed: 1.1, from: 0.16, fade: 0.06, out: 0.32 }],
-    over: ['over', { speed: 0.95, fade: 0.07 }],
-    throw: ['throw', { fade: 0.04 }],
-    head: ['header', { speed: 1.05, fade: 0.06 }],
-    tackle: ['tackle', { speed: 1.15, fade: 0.07 }],
-    slide: ['tackle', { speed: 0.8, from: 0.1, fade: 0.05, mir: false }],
-    power: ['shoot2', { speed: 1.1, from: 0.16, fade: 0.06, out: 0.32 }],
-    legend: ['shoot2', { speed: 1.1, from: 0.16, fade: 0.06, out: 0.32 }],
-    wrong: ['fall', { speed: 1.05, fade: 0.09, end: 0.36, out: 0.3, mir: false }],
-  };
+  const contact = V(0, 0, 0);
   // ── 이전/다음 상태 보간 ── step() 직전에 snap(S)을 부르고 sync 에 남은 비율(alpha)을 넘기면 120Hz 화면에서도 떨리지 않는다
   const pv = { S: null, f: new Float32Array(TEAM * 2 * 3), b: V(0, 0, 0) };
   const snap = (S) => {
@@ -1463,7 +1450,7 @@ export async function createStage(cv, onProgress = () => {}) {
       shot: b.shot,
       S,
       slow: 0.02,
-      wind: max(0.12, min(0.7, (hit - 0.16) / 1.1)),
+      wind: max(0.09, min(0.7, (hit - c.p.anim.time) / (c.p.anim.act_?.rate || 1))),
       side: p.z > 0 ? -1 : 1,
       gone: 0,
       next: 4,
@@ -1688,9 +1675,25 @@ export async function createStage(cv, onProgress = () => {}) {
       api._k = key;
       KM[0] = a;
       KM[1] = b;
+      // 같은 구장에서 조명과 잔디를 상대 팀에 맞춰 바꾼다. 셰이더를 다시 만들지 않는다.
+      const theme = [...b.ab].reduce((h, x) => h * 31 + x.charCodeAt(0), 0);
+      AR.grass.uniforms.uMow.value.set(1 / [4, 4.5, 5, 6][theme % 4], [0, 0.48, 0.26][theme % 3]);
+      soft[0].color.set(['#c6ddff', '#c7edff', '#e1daff', '#d8e6ff'][theme % 4]);
       TEAMCOL[0] = a.col;
       TEAMCOL[1] = b.col;
       chars.forEach((c, i) => {
+        if (i < TEAM) {
+          const no = nos?.[0]?.[i] ?? NO[0][i],
+            id = RESERVE[no] || LINE[0][NO[0].indexOf(no)] || LINE[0][i];
+          if (id !== c.id) {
+            scene.remove(c.root);
+            c.root.remove(c.ring);
+            c.ring.geometry.dispose();
+            c.ring.material.dispose();
+            c.p.dispose();
+            c = chars[i] = makeChar(id, 0, no, !i, LEFTY[0].includes(i));
+          }
+        }
         const nm = sq?.[c.team]?.[i % TEAM] ?? c.id,
           no = nos?.[c.team]?.[i % TEAM] ?? c.no,
           k = [c.gk ? (c.team ? 'g1' : b.ab === 'THU' ? 'g2' : 'g0') : KM[c.team].ab, nm, no].join();
@@ -1783,7 +1786,7 @@ export async function createStage(cv, onProgress = () => {}) {
       bv.set(bx, by, bz);
       live = S.phase === 'play' || S.phase === 'kick' ? 1 : 0;
       if (cine.auto && S.events && B0.shot && B0.shot !== cine.shot && KIND[B0.shot.kind] > 1) cine.want = 1;
-      const sp0 = (p) => hypot(p.vx, p.vz);
+      let touch = null;
       const b = S.ball,
         thr = S.sp?.type === 'throw' && S.phase !== 'ask';
       for (const p of S.P) {
@@ -1802,101 +1805,43 @@ export async function createStage(cv, onProgress = () => {}) {
             fc = pv.f[o + 2] + turn(pv.f[o + 2], fc) * alpha;
           }
         }
-        // 몸은 한 번에 휙 돌지 않는다
-        if (c.fc == null || hypot(x - c.root.position.x, z - c.root.position.z) > 2) c.fc = fc;
-        else c.fc += turn(c.fc, fc) * (1 - exp(-dt * 17));
-        c.root.position.x = x;
-        c.root.position.z = z;
-        c.root.rotation.y = c.fc;
-        c.look = ball.position;
-        if (a && a !== c.last) {
-          c.last = a;
-          const m = MV[a.n];
-          if (a.n === 'hit') {
-            const q = c.kick('fall', { speed: 1.25, fade: 0.08, end: 0.56, out: 0.1, mir: false });
-            q.next = ['tackle', { from: 0.52, speed: 0.85, fade: 0.14 }];
-            FX.dust(p.x, p.z, 8);
-          } else if (m) c.kick(...m);
-          if (a.n === 'tackle') FX.dust(p.x, p.z, 9);
-          if (a.n === 'slide') FX.dust(p.x, p.z, 12);
-          if (a.n === 'spin') FX.dust(p.x, p.z, 5);
-        }
-        if (a?.n === 'spin' && a.t < 0.42) c.root.rotation.y += ((a.s * a.t) / 0.42) * PI * 2;
-        if (p.slide > 0 && random() < dt * 40) FX.dust(p.x, p.z, 2);
-        if (S.hot?.[p.t] > 0 && sp0(p) > 3 && random() < dt * 22) FX.ember(p.x, p.z);
-        let rz = 0,
-          y = 0,
-          wz = 0,
-          rx = 0;
-        if (a?.n === 'slide' && a.t < 0.62) {
-          const u = sin(min(1, a.t / 0.62) * PI);
-          rx = -0.22 * u;
-          y = -0.05 * u;
-        }
-        if (a?.n === 'head' && a.t < 0.7) y = sin(min(1, a.t / 0.62) * PI) * 0.62;
-        const d = p.dive;
-        if (d && d.react <= 0) {
-          const go = min(1, (0.32 - max(-0.5, d.T) + 0.3) / 0.35),
-            dz = d.z - p.z,
-            sd = Math.sign((d.side ??= dz || 1)),
-            u = max(0, min(1, go));
-          if (!c.dv) {
-            c.dv = 1;
-            c.kick(abs(dz) < 0.9 && !d.fast ? (d.y > 1.4 ? 'catchhi' : 'catchlo') : 'dive', {
-              fade: 0.06,
-              hold: true,
-              mir: false,
-            });
-            c.flat = abs(dz) >= 0.9 || d.fast;
-            c.d0 = min(2.3, abs(dz) * 0.95);
-          }
-          if (c.flat) {
-            rz = sd * u * 1.22;
-            wz = -sd * u * c.d0;
-            y =
-              max(0.12, min(1.5, d.y - 0.55)) * sin(min(1, u) * PI * 0.5) * (d.T < -0.1 ? max(0, 1 + (d.T + 0.1) * 3) : 1) +
-              0.1 * u;
-          }
-        } else if (c.dv) {
-          c.dv = 0;
-          c.free();
-        }
-        c.tilt.position.y += (y - c.tilt.position.y) * min(1, dt * 22);
-        {
-          const q = min(1, dt * 22);
-          c.tilt.position.x += (-wz * sin(p.face) - c.tilt.position.x) * q;
-          c.tilt.position.z += (wz * cos(p.face) - c.tilt.position.z) * q;
-        }
-        const kx = min(1, dt * 20),
-          tz = rz * (Math.sign(sin(p.face)) || 1);
-        c.tilt.rotation.x += (rx - c.tilt.rotation.x) * kx;
-        c.tilt.rotation.z += (tz - c.tilt.rotation.z) * kx;
-        const own = b.owner === p.k && !b.shot,
-          ht = thr && S.sp.k === p.k && own,
-          hg = own && !p.i;
-        if (ht || hg) holder = c;
-        const w = ht ? 'throwhold' : hg && !c.dv ? 'hug' : null;
-        if (w !== c.ow) {
-          c.ow = w;
-          c.over(w);
-        }
-        if (p.off && !c.sit) {
-          c.sit = 1;
-          c.kick('sad', { hold: true });
-        } else if (!p.off && c.sit) {
-          c.sit = 0;
-          c.free();
-        }
-        const sp = hypot(p.vx, p.vz);
-        c.idle = c.gk ? (S.phase === 'play' || S.phase === 'ask' || b.shot ? 'gk' : 'stand') : 'ready';
-        // 힘을 모으는 선수만 제 속도로 움직이고 둘레는 멈춘 듯 느리다. 화면 밖 선수는 가끔만 움직인다
-        const da = cine.on && cine.ph === 0 && cine.k === p.k ? cine.real : dt;
-        c.skip += da;
-        if (c.vis || (tick + p.k) % 4 === 0) {
-          c.update(c.skip, S.phase === 'play' || S.phase === 'kick' || p.run ? sp : 0);
-          c.skip = 0;
-        }
+        // 보간한 좌표만 동작기에 넣는다. 물리 계산에는 애니메이션의 발 위치를 쓰지 않는다.
+        const da = cine.on && cine.ph === 0 && cine.k === p.k ? cine.real : dt,
+          own = b.owner === p.k && !b.shot,
+          sp = hypot(p.vx || 0, p.vz || 0);
+        if (own && ((thr && S.sp.k === p.k) || !p.i)) holder = c;
         c.p.headScale = api.head;
+        // 먼 선수의 발 고정 계산은 생략한다. 공을 다루는 선수는 거리와 관계없이 계산한다.
+        c.p.anim.lod = own || p.dive || a ? 0 : c.lod;
+        c.skip += da;
+        if (c.vis || own || a || p.dive || (tick + p.k) % 4 === 0) {
+          const q = c.pose;
+          q.x = x;
+          q.z = z;
+          q.face = fc;
+          q.k = p.k;
+          q.i = p.i;
+          q.act = a;
+          q.vx = p.vx;
+          q.vz = p.vz;
+          q.dive = p.dive;
+          q.run = p.run;
+          q.slide = p.slide;
+          q.stun = p.stun;
+          q.fix = p.fix;
+          q.off = p.off;
+          const began = drive(c.p, q, S, c.skip, c.driver);
+          c.skip = 0;
+          if (began === 'slide' || began === 'tackle' || began === 'fall' || began === 'spin')
+            FX.dust(x, z, began === 'slide' ? 12 : 7);
+          const hint = c.p.anim.ball;
+          if (hint && (own || (b.owner == null && (b.shot ? b.shot.k === p.k : b.last === p.t))))
+            touch = hint;
+        } else {
+          c.root.position.set(x, 0, z);
+        }
+        if (p.slide > 0 && random() < dt * 40) FX.dust(x, z, 2);
+        if (S.hot?.[p.t] > 0 && sp > 3 && random() < dt * 22) FX.ember(x, z);
         if (sp > 7.6 && random() < dt * 6) FX.dust(p.x, p.z, 2);
         const on =
           S.ctrl[p.t] === p.i && S.level[p.t] === 'human' && S.phase !== 'goal' && S.phase !== 'end' && !cine.on && !cine.want;
@@ -1917,7 +1862,13 @@ export async function createStage(cv, onProgress = () => {}) {
       }
       tick++;
       const wind = cine.on && cine.ph === 0;
-      drawBall(wind ? cBall : bv, dt, api.big, holder);
+      contact.copy(bv);
+      if (touch && !holder && !wind) {
+        // 공이 선수를 떠나면 재빨리 원래 궤적으로 돌아간다. 수비 판정과 화면의 차이를 제한한다.
+        const dist = contact.distanceTo(touch);
+        if (dist < 5) contact.lerp(touch, min(touch.w, (b.owner == null ? 1.35 : 0.58) / max(0.01, dist)));
+      }
+      drawBall(wind ? cBall : contact, dt, api.big, holder);
       const k = b.shot?.kind;
       const on = b.shot && k !== 'weak' && !wind ? 1 : 0;
       if ((on || S.hot?.[b.last] > 0) && !tOn) trail.length = 0;

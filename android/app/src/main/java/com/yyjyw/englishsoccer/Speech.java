@@ -5,6 +5,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import java.util.Set;
 import android.speech.tts.UtteranceProgressListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -22,6 +24,35 @@ final class Speech {
     private volatile boolean ready;
     private String[] waiting; // 준비되기 전에 온 마지막 말
     private int id;
+    private boolean failed;
+    private String language;
+    // 안드로이드 음성 이름은 엔진마다 다르다. 기기에 설치된 미국 영어와 발음 품질을 먼저 본다.
+    private boolean selectVoice(Locale want) {
+        if (want.toLanguageTag().equals(language)) return true;
+        language = null;
+        Set<Voice> voices = tts.getVoices();
+        Voice best = null;
+        int score = Integer.MIN_VALUE;
+        if (voices != null) for (Voice v : voices) {
+            if (v == null || v.isNetworkConnectionRequired() || !v.getLocale().getLanguage().equals(want.getLanguage())) continue;
+            if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+            String name = v.getName().toLowerCase(Locale.US);
+            int rank = v.getQuality() - v.getLatency() / 8;
+            if (v.getLocale().getCountry().equals(want.getCountry())) rank += 1500;
+            if (name.matches(".*\\b(male|man|david|james|daniel|guy)\\b.*")) rank += 250;
+            if (rank > score) { best = v; score = rank; }
+        }
+        if (best != null && tts.setVoice(best) == TextToSpeech.SUCCESS) {
+            language = want.toLanguageTag();
+            return true;
+        }
+        // 일부 삼성 엔진은 목록을 비워 둔다. 시스템 기본 목소리도 오프라인인지 확인한다.
+        if (tts.setLanguage(want) < TextToSpeech.LANG_AVAILABLE) return false;
+        Voice current = tts.getVoice();
+        if (current != null && current.isNetworkConnectionRequired()) return false;
+        language = want.toLanguageTag();
+        return true;
+    }
 
     Speech(Context c) {
         tts = new TextToSpeech(c.getApplicationContext(), status -> main.post(() -> init(status)));
@@ -30,6 +61,7 @@ final class Speech {
     private void init(int status) {
         if (tts == null) return;
         if (status != TextToSpeech.SUCCESS) {
+            failed = true;
             if (waiting != null) tell("error", String.valueOf(id));
             waiting = null;
             return;
@@ -75,16 +107,19 @@ final class Speech {
 
     private void say(String text, String lang, float rate) {
         Locale want = Locale.forLanguageTag(lang);
-        int ok = tts.setLanguage(want);
-        if (ok < TextToSpeech.LANG_AVAILABLE) ok = tts.setLanguage(new Locale(want.getLanguage()));
         String u = String.valueOf(id);
-        if (ok < TextToSpeech.LANG_AVAILABLE) {
-            tell("error", u); // 휴대폰에 그 언어 목소리가 없다
-            return;
+        try {
+            if (!selectVoice(want)) { tell("error", u); return; }
+            tts.setPitch(0.89f);
+            tts.setSpeechRate(rate);
+            if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), u) != TextToSpeech.SUCCESS) {
+                language = null;
+                tell("error", u);
+            }
+        } catch (RuntimeException e) {
+            language = null;
+            tell("error", u);
         }
-        tts.setPitch(0.86f);
-        tts.setSpeechRate(rate);
-        if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), u) != TextToSpeech.SUCCESS) tell("error", u);
     }
 
     @JavascriptInterface
@@ -101,7 +136,8 @@ final class Speech {
         main.post(() -> {
             if (tts == null) return;
             id++;
-            if (ready) say(t, l, r);
+            if (failed) tell("error", String.valueOf(id));
+            else if (ready) say(t, l, r);
             else waiting = new String[] {t, l, String.valueOf(r)};
         });
     }
@@ -109,6 +145,7 @@ final class Speech {
     @JavascriptInterface
     public void stop() {
         main.post(() -> {
+            id++;
             waiting = null;
             if (tts != null && ready) tts.stop();
         });

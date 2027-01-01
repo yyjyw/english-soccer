@@ -410,9 +410,10 @@ if(vK==0){
  vec4 s=textureGrad(tSkin,vU,dux,duy);vec3 k=textureGrad(tMask,vU,dux,duy).rgb;
  vec3 c=s.rgb*uTint;c=mix(c,uHair*.55+c*.10,k.r*uP.x);c=mix(c,uHair*.5+c*.42,k.g*uP.y);
  float hd=step(vU.x,.72);
- diffuseColor.rgb=c;gR=.56-k.b*uGloss*hd-uGloss*.18;
+ diffuseColor.rgb=c;gR=.58-k.b*uGloss*hd-uGloss*.22;
  vec2 p=textureGrad(tDet,vU*vec2(18.,27.),dux*vec2(18.,27.),duy*vec2(18.,27.)).rg*2.-1.;gN=p*.13*uP.w;
- float L=dot(s.rgb,vec3(.33));gN+=clamp(vec2(dFdx(L),dFdy(L)),-.04,.04)*0.;
+ // 달리면 뺨에 약간 혈색이 돌고 이마와 코가 반짝인다.
+ diffuseColor.rgb*=1.+uP.z*hd*(1.-k.r)*(1.-k.g)*vec3(.09,-.018,-.028);
 }else if(vK==1){
  vec2 d=vU*2.-1.-uGaze;float r=length(d),an=atan(d.y,d.x);
  float fb=.72+.28*sin(an*23.+sin(an*7.)*2.)*smoothstep(.12,.3,r);
@@ -517,7 +518,9 @@ function material(u) {
  reflectedLight.directDiffuse*=mix(vec3(1.),ac,.45);reflectedLight.directSpecular*=mix(1.,gA,.5);
  float nv=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
  if(vK>=3&&vK<=5)reflectedLight.indirectDiffuse+=(diffuseColor.rgb+.03)*pow(nv,3.)*.30*gSh*gA*(reflectedLight.indirectDiffuse/(diffuseColor.rgb+.02));
- if(vK==0)reflectedLight.indirectDiffuse*=1.+vec3(.22,.05,.02)*pow(nv,2.);}`,
+ if(vK==0)reflectedLight.indirectDiffuse*=1.+vec3(.22,.05,.02)*pow(nv,2.);
+ // 조명탑을 등진 옷과 머리카락의 가장자리. 기존 법선으로 계산한다.
+ if(vK==3||vK==8)reflectedLight.indirectSpecular+=vec3(.068,.090,.124)*nv*nv*nv*max(0.,normal.y+.22)*gA;}`,
       );
   };
   m.customProgramCacheKey = () => 'soccer-body-5';
@@ -646,6 +649,7 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
   const setLod = (n) => {
     lv = n;
     m.geometry = G[n];
+    u.uP.value.w = n === 0 ? 1 : n === 1 ? 0.55 : 0;
   };
   // 눈 깜박임과 표정
   let bl = 1 + Math.random() * 4,
@@ -693,6 +697,10 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
           g = a.w < 0 ? -1 : 1;
         q.set(a.x * g, a.y * g, a.z * g, a.w * g + 1).normalize(); // 절반만 돈다
       }
+      // 숨을 고르면 서서히 식는다. 임의로 깜박이지 않도록 시간 상수로 보간한다.
+      const exertion = u.uP.value;
+      exertion.z += (cl((sp - 1.5) / 5, 0, 1) - exertion.z) * (1 - exp(-dt * (sp > 3 ? 0.48 : 0.10)));
+      u.uGloss.value = 0.15 + exertion.z * 0.13;
       u.uT.value += dt;
       u.uW.value = 0.1 + cl(sp / 4.5, 0, 1) * 0.9;
       // 묶은 머리: 달리면 뒤로 뜨고 걸음마다 흔들린다
@@ -723,7 +731,7 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
       g.y += (gy - g.y) * min(1, dt * 22);
     },
     setKit(K, no, name) {
-      u.tKit.value = kitTex(no===10 ? {...K, captain:true} : K, low);
+      u.tKit.value = kitTex(no === 10 ? { ...K, captain: true } : K, low);
       decal(K, no, name, u.tDec.value);
       u.uCol.value.set(K.cl || K.t);
       u.uGl.value.set(K.gl || '#e8ff3a');

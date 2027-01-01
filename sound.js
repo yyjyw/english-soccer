@@ -56,6 +56,8 @@ export function createSound({ ctx = null, low = false, base = new URL('./assets/
     lift = 0,
     dip = 0,
     ducked = false,
+    panel = false,
+    speaking = false,
     muted = false,
     rowdy = 0,
     chantT = 14,
@@ -113,6 +115,7 @@ export function createSound({ ctx = null, low = false, base = new URL('./assets/
       send = g(1, cv2);
     cv2.connect(wet);
     B = { master, fx, fxl, ui, crow, crowl, mus, send, layer: {} };
+    if (ducked) mixSpeech();
     return B;
   }
   const mus = createMusic(() => (wire(), c), { out: () => (wire(), B.mus), base });
@@ -276,15 +279,27 @@ export function createSound({ ctx = null, low = false, base = new URL('./assets/
     if (!ticker && level > 0 && !ctx) ((last = performance.now() / 1000), (ticker = setInterval(beat, 250)));
   };
   /* 문제·말소리가 나올 때: 관중과 경기 소리가 벽 너머로 물러난 듯 작고 둔해진다. 정답 소리와 단추 소리는 그대로 */
-  const duck = (v) => {
-    if (ducked === !!v) return;
-    ducked = !!v;
+  // 문제 창과 영어가 각각 끝날 수 있다. 먼저 닫힌 쪽 때문에 음성이 묻히지 않게 한다.
+  function mixSpeech() {
+    ducked = panel || speaking;
     mus.calm(ducked);
     if (!B) return;
-    const t = now();
-    B.crow.gain.setTargetAtTime(ducked ? 0.32 : 1, t, 0.18);
-    B.crowl.frequency.setTargetAtTime(ducked ? 1100 : 20000, t, 0.18);
-    B.fx.gain.setTargetAtTime(ducked ? 0.6 : 1, t, 0.12);
+    const t = now(), fade = speaking ? 0.038 : 0.24;
+    B.crow.gain.setTargetAtTime(speaking ? 0.16 : panel ? 0.36 : 1, t, fade);
+    B.crowl.frequency.setTargetAtTime(ducked ? 1100 : 20000, t, fade);
+    B.fx.gain.setTargetAtTime(speaking ? 0.35 : panel ? 0.65 : 1, t, fade);
+    B.ui.gain.setTargetAtTime(speaking ? 0.58 : 1, t, fade);
+    B.mus.gain.setTargetAtTime(speaking ? 0.44 : 1, t, fade);
+  }
+  const duck = (v) => {
+    if (panel === !!v) return;
+    panel = !!v;
+    mixSpeech();
+  };
+  const speech = (v) => {
+    if (speaking === !!v) return;
+    speaking = !!v;
+    mixSpeech();
   };
   const unlock = () => {
     try {
@@ -427,6 +442,7 @@ export function createSound({ ctx = null, low = false, base = new URL('./assets/
     play,
     crowd,
     duck,
+    speech,
     event,
     follow,
     place,

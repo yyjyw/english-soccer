@@ -1167,10 +1167,11 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
   }
   api.update = update;
   // 공 다루기에 쓰는 자료: 차는 발이 가장 앞에 있을 때 발가락 자리(몸 기준)
-  const reachP = new Pose();
+  const reachP = new Pose(), saveQ = O.q.slice(), saveH = O.h.slice();
   api.reach = (p, foot) => {
-    const sv = O.q.slice(),
-      sh = O.h.slice();
+    const sv = saveQ, sh = saveH;
+    sv.set(O.q);
+    sh.set(O.h);
     locoPose(reachP, p, idT);
     O.q.set(reachP.q);
     for (let i = 0; i < 3; i++) O.h[i] = reachP.h[i] * HR;
@@ -1181,8 +1182,9 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     return [W[(17 + foot * 4) * 3], W[(17 + foot * 4) * 3 + 1], W[(17 + foot * 4) * 3 + 2]];
   };
   api.toeAt = (n, t, mir) => {
-    const sv = O.q.slice(),
-      sh = O.h.slice();
+    const sv = saveQ, sh = saveH;
+    sv.set(O.q);
+    sh.set(O.h);
     reachP.read(CL[n], t, mir);
     O.q.set(reachP.q);
     for (let i = 0; i < 3; i++) O.h[i] = reachP.h[i] * HR;
@@ -1246,7 +1248,10 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
   // 문제를 푸는 동안은 시간이 거의 멈춘 것처럼 아주 천천히 움직인다(차는 선수만 다리를 뒤로 뺀다)
   const shooter = asking && (S.ask?.k ?? S.var?.k) === p.k;
   D.slow = asking && !shooter ? 0.05 + ((D.slow ?? 1) - 0.05) * exp(-dt * 7) : 1 - (1 - (D.slow ?? 1)) * exp(-dt * 14);
-  A.vel = moving || (asking && !shooter) ? { x: p.vx || 0, z: p.vz || 0 } : { x: 0, z: 0 };
+  const active = moving || (asking && !shooter);
+  A.vel ??= { x: 0, z: 0 };
+  A.vel.x = active ? p.vx || 0 : 0;
+  A.vel.z = active ? p.vz || 0 : 0;
   const run = v / scale > 2.3 && moving;
   const go = (n, o) => {
     began = n;
@@ -1421,7 +1426,7 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
     else if (B.hand) {
       const h = c.bones.find((x) => x.name === 'Hand' + B.hand);
       if (h) {
-        if (B.t < B.hit) h.getWorldPosition((B.v ??= h.position.clone()));
+        if (!B.v || B.t < B.hit) h.getWorldPosition((B.v ??= h.position.clone()));
         A.ball = { x: B.v.x, y: B.v.y, z: B.v.z, w: w_ };
       }
     } else if (B.t < B.hit || !B.at) {

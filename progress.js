@@ -10,7 +10,7 @@ export const fresh = () => ({
   mode: 'league',
   hard: '3',
   lev: 'auto',
-  n: 't2',
+  n: 't1',
   pn: '3',
   form: null,
   cele: 'cheer',

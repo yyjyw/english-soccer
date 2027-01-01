@@ -2783,3 +2783,102 @@ body.touch .keys {
   }
 }
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.cards article{padding:14px;border-radius:14px;background:#163156;color:white}.cards button{margin:4px;padding:8px}
+
+/* 3.0 · 경기일 */
+:root { --hi:#ffda39; --ice:#68ecda; --night:#091932; }
+#season {font:700 clamp(14px,2.2vh,19px)/1 var(--ti); letter-spacing:1.7px; color:#fff; text-shadow:0 1px 4px #000}
+#season span {color:var(--ice); padding-right:12px; margin-right:10px; border-right:1px solid #ffffff80}
+#home h1 {font-size:clamp(33px,min(6vw,11vh),68px); letter-spacing:-.035em; white-space:nowrap; padding-top:3px}
+#home h1 em {color:var(--hi);font-style:normal}
+#progress {display:flex;gap:3px;min-height:16px;background:none;align-items:center;padding:0}
+#progress i {height:5px;flex:1;background:#edf5ff48;transform:skewX(-22deg)}
+#progress i:nth-child(5n+1):not(:first-child) {margin-left:5px}
+#progress .won {background:var(--ice)}
+#progress .current {background:var(--hi);height:9px}
+@media(min-aspect-ratio:1/1){
+  #menu:before {background:linear-gradient(90deg,#030d22fa,#071634c7 30%,#0a163d22 60%,#010e2466),linear-gradient(0deg,#03132d99,transparent 35%)}
+  #home {top:calc(4.3vh + var(--t));bottom:calc(4.3vh + var(--bo));width:min(46vw,460px);gap:clamp(4px,1.55vh,14px)}
+}
+.who {border:1px solid #ffffff29;background:#061833df}
+.who button {min-height:clamp(36px,9.5vh,52px);font-size:clamp(14px,2.4vh,17px)}
+.who .on {background:#eaf4ff;color:#081830}
+.mt {background:linear-gradient(112deg,#112a51fa,#06132afa)}
+.mt small {color:#c6d6ec}
+.mt i {color:var(--ice)}
+#play {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:clamp(52px,12vh,76px);padding:8px 14px;background:linear-gradient(110deg,#ffe568,#ffc924);box-shadow:0 5px 18px #04133655}
+#play span {white-space:nowrap;font-size:clamp(21px,3vw,31px)}
+#play:after {content:'›';font:700 32px/1 sans-serif}
+#play small {font-size:clamp(12px,1.5vw,15px);text-align:right}
+#shortcuts {display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#shortcuts button,#nav button {background:#0c2042ef;border:1px solid #accfff32}
+#shortcuts button {display:flex;align-items:center;justify-content:center;gap:6px;font-size:clamp(13px,1.6vw,16px);font-weight:700;min-height:clamp(40px,10vh,58px);padding:3px}
+#shortcuts .ic {width:20px;color:var(--ice)}
+#shortcuts small {font:700 15px/1 var(--ti);color:var(--hi)}
+#nav button {color:#f2f6ff}
+#nav .ic {color:var(--ice)}
+#panel.full {background:radial-gradient(ellipse at top right,#183d67f5,#050e23fa 70%);--cell:#1c3456;--cmut:#b7d0ee}
+#panel .nx {position:sticky;bottom:0;z-index:1;padding:8px 0;background:#0a1932f5}
+#panel:not(.full) .nx {background:var(--card)}
+#panel .duels,.ears {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px auto}
+#panel .duels button {padding:clamp(10px,2vw,24px);display:flex;flex-direction:column;align-items:flex-start;gap:7px;border:1px solid #ffffff29;background:linear-gradient(135deg,#15477a,#102546);font-size:clamp(13px,1.8vw,17px);text-align:left}
+#panel .duels button:nth-child(2){background:linear-gradient(135deg,#414283,#1e2354)}
+#panel .duels button:nth-child(3){background:linear-gradient(135deg,#10555f,#0c2c46)}
+.duels b {font-size:clamp(17px,2.6vw,26px)}
+.duels small,.ear small {color:var(--ice);font-weight:700;letter-spacing:.04em}
+.duels strong {font:800 clamp(30px,8vh,56px)/1 var(--ti)}
+.duels em,.starline {color:var(--hi);font-style:normal;letter-spacing:2px}
+.duels span {color:#dae9ff;margin-top:auto}
+.ear {max-width:840px;margin:2vh auto;text-align:center}
+.ear h2 {margin:12px auto;font-size:clamp(22px,4vw,38px)}
+.ear .row,#check {display:flex;justify-content:center;gap:10px;align-items:center;flex-wrap:wrap}
+.ear button {padding:7px 14px;font-weight:700}
+.ears button {min-height:clamp(60px,15vh,110px);font-size:clamp(16px,2vw,22px)}
+#panel .correct {background:#73edd0;color:#04243a;opacity:1}
+#panel .incorrect {border:2px solid #ffb58c}
+.sb {box-shadow:0 3px 14px #020b2f60;background:#081932ed}
+.mid {background:#17325a;color:#fff}
+#hud .bt button:not([data-b='a']){background:#061b34bb;border-color:#d4f3ff82}
+#hud .bt button.hot {box-shadow:0 0 0 4px #ffda3966,0 0 18px #ffda3944}
+@media(max-height:385px) and (orientation:landscape){
+  #home {top:calc(9px + var(--t));bottom:calc(9px + var(--bo));gap:4px}
+  #home h1 {font-size:clamp(28px,10vh,39px)}
+  .mt img{width:32px} .mt button{min-height:42px}
+  #nav button {min-height:clamp(40px,15vh,54px)}
+  .duels button {gap:3px}
+  #play {min-height:44px}
+}
+@media(max-width:600px){
+  #panel .duels,.ears {grid-template-columns:1fr}
+  .mt b {font-size:14px} .mt small {font-size:12px}
+  #shortcuts .ic {display:none}
+  #nav button {font-size:12px}
+}
+@media(max-height:320px) and (orientation:landscape){
+  #home #progress, #home #season, #home .gap {display:none}
+  #home {justify-content:space-around}
+}
+.matchsheet {max-width:960px;margin:auto}
+.sheetTitle,.sides section {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 10px}
+.sheetTitle {margin-bottom:8px}
+.sheetTitle b {font:700 clamp(18px,4vh,30px)/1 var(--ti)}
+.sheetTitle span {font-size:14px;color:var(--ice)}
+#panel .sheetTitle button {min-height:36px;padding:4px 18px;font-weight:600}
+.sides {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sides section {background:#142d50;border-radius:8px;padding:8px 12px}
+.sides img {width:28px;height:32px}
+.sides strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.sides select {font:inherit;font-size:14px;max-width:18vw;background:#081933;color:white;border:1px solid #a1bdde70;border-radius:5px;padding:5px}
+.sides .board {grid-column:1/-1;display:block;width:100%;height:clamp(127px,calc(100dvh - 230px),265px);margin:0}
+#panel .matchsheet p {margin:8px 0 0;font-size:clamp(13px,1.7vw,17px);color:#d6eaff}
+#panel .matchsheet + .nx {max-width:960px;margin:0 auto;background:transparent;display:flex;gap:10px;justify-content:center;position:static}
+#panel .matchsheet + .nx .go {flex:1;max-width:50%}
+@media(max-aspect-ratio:1/1){
+  .sides {grid-template-columns:1fr}
+  .sides select {max-width:40vw}
+  .sides .board {height:min(23vh,52vw)}
+}
+@media(max-width:680px){
+  .sb span:after {font-size:14px}
+  .sides {gap:6px}
+  .sides section {padding:6px;font-size:14px;gap:5px}
+}

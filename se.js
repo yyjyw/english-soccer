@@ -49,6 +49,7 @@ export const sound = {
     if (!ready || !musOn) return;
     old ? n && old.play(n) : S(() => snd.music(n));
   },
+  speech: (on) => (old ? old.calm(on) : S(() => snd.speech(on))),
   duck: (on) => (old ? old.calm(on) : S(() => snd.duck(on))),
   fast: (v) => (old ? old.fast(v) : S(() => snd.fast?.(v))),
   hush(on) {

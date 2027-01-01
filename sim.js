@@ -13,6 +13,9 @@ const { sqrt, sin, cos, exp, log, PI, abs, sign, min, max, atan2 } = Math,
   R0 = 0.35, // 멈춘 공의 높이
   FR = 0.7, // 구르는 공이 느려지는 정도(초당)
   VMAX = 45; // 공 속도 상한(m/s)
+// 쉬움에서도 상대가 몰리면 수비 라인을 정돈하고 패스 길을 읽는다.
+// 초반 뒤처졌거나 연패 도움을 받는 동안에는 더 느슨하게 둔다.
+const resistance = (S, t) => clamp((S.L[t].u - 0.22) / 0.6, 0, 1);
 // 상대가 문제를 내는 슛(골키퍼 듣기)을 하고 나서 다음까지 쉬는 시간
 const gapOf = (S, t) => S.L[t].gap * (S.hard === EASY ? 1.3 : 1);
 /* 난이도. u: 첫 상대와 마지막 상대의 힘(0 약함, 1 아주 강함), easy: 크게 이기거나 질 때 상대가 맞춰 주는 정도,
@@ -71,7 +74,7 @@ export const CHAOS = {
   rush: { t: 'Rush hour! Everyone runs faster than usual.', k: '모두 평소보다 빨리 달려요.' },
   bighead: { t: 'Big heads! They change nothing, but they look great.', k: '머리만 커져요. 경기에는 영향이 없어요.' },
 };
-/* 포메이션: 필드 선수 열 명의 [시작 x, 맡은 줄 z, 팀 안에서의 앞뒤 자리(0 맨 뒤 ~ 1 맨 앞), 역할]. 마지막이 최전방 공격수 */
+/* 포메이션: 필드 선수 열 명의 [시작 x, 맡은 줄 z, 팀 안에서의 앞뒤 자리(0 맨 뒤 ~ 1 맨 앞), 역할]. 9번 칸은 주장이 서는 중앙 공격수 */
 const CB = (z, x = -25) => [x, z, 0, 'D'],
   WB = (z, h = 0.14, x = -22.5) => [x, z, h, 'D'],
   MF = (x, z, h) => [x, z, h, 'M'],
@@ -105,8 +108,8 @@ export const FORM = {
       MF(-12, -8, 0.54),
       MF(-12, 8, 0.58),
       FW(-5.5, -17, 0.92),
-      FW(-5.5, 17, 0.92),
       FW(-3, 0),
+      FW(-5.5, 17, 0.92),
     ],
   },
   '3-5-2': {
@@ -137,8 +140,8 @@ export const FORM = {
       MF(-17.5, 5, 0.38),
       MF(-9, -16.5, 0.76),
       MF(-9, 16.5, 0.76),
-      MF(-9, 0, 0.72),
       FW(-3, 0),
+      MF(-9, 0, 0.72),
     ],
   },
   '3-4-3': {
@@ -153,8 +156,8 @@ export const FORM = {
       MF(-16, -5.5, 0.4),
       MF(-14, 5.5, 0.54),
       FW(-5, -14, 0.92),
-      FW(-5, 14, 0.92),
       FW(-3, 0),
+      FW(-5, 14, 0.92),
     ],
   },
   '5-4-1': {
@@ -169,8 +172,8 @@ export const FORM = {
       MF(-15, -5, 0.4),
       MF(-15, 5, 0.48),
       MF(-12, -15.5, 0.68),
-      MF(-12, 15.5, 0.68),
       FW(-3, 0),
+      MF(-12, 15.5, 0.68),
     ],
   },
 };
@@ -232,6 +235,7 @@ export function newMatch({
         saves: two(),
         tackles: two(),
         passes: two(),
+        oneTwos: two(),
         corner: two(),
         fouls: two(),
         yellow: two(),
@@ -387,8 +391,8 @@ export function kickoff(S, t) {
     p.sta = 1;
   }
   const A = S.P.filter((p) => p.t === t && p.i && !p.off),
-    q = A.find(p=>p.i===9)||A.at(-1),
-    m = A.filter(p=>p!==q).at(-1);
+    q = A.find((p) => p.i === 9) || A.at(-1),
+    m = A.filter((p) => p !== q).at(-1);
   q.x = -0.7 * dir(S, t);
   q.z = 0;
   if (m) {
@@ -574,12 +578,15 @@ const pick = (S, p, ix, iz, { thru = false, cross = false, ai = false } = {}) =>
           max(0, d - 18) * 0.06 -
           max(0, 6 - d) * 0.12 +
           (thru ? x * s * 0.03 : 0);
+    // 질주 패스 뒤 방향키를 놓고 짧게 누르면 열린 길로만 되돌려 준다.
+    if (!ai && !thru && l < 0.2 && open > 0.65 && d < 24 && S.pass?.runner === q.k && S.pass.to === p.k && q.rn > 0)
+      return { q, x, z, sc, open, d, thru };
     if (!best || sc > best.sc) best = { q, x, z, sc, open, d, thru };
   }
   return best;
 };
 /* 고른 곳으로 찬다. 길이 막혔거나 아주 멀면 띄운다 */
-const send = (S, p, B, { cross = false, one = false } = {}) => {
+const send = (S, p, B, { cross = false, one = false, overlap = false } = {}) => {
   const b = S.ball,
     { q, d } = B,
     thr = S.sp?.type === 'throw',
@@ -629,16 +636,28 @@ const send = (S, p, B, { cross = false, one = false } = {}) => {
   b.to = q.k;
   b.tx = B.x;
   b.tz = B.z;
-  if (B.thru) q.rn = 2;
+  if (B.thru) {
+    q.rn = 2;
+    q.rz = B.z;
+  }
   S.ctrl[p.t] = q.i;
-  S.pass = { from: p.k, to: q.k };
+  const back = S.pass?.runner === q.k && S.pass.to === p.k && q.rn > 0 && !b.cross && !hand;
+  S.pass = { from: p.k, to: q.k, back };
+  // 패스한 쪽은 수비를 돌아 안쪽으로 침투한다. 동료와 같은 길로 뛰지 않는다.
+  if (overlap && !b.cross && !hand && !B.thru && p.x * s < F.L - 8) {
+    S.pass.runner = p.k;
+    p.rn = 2.7;
+    p.rt = S.T + 4;
+    p.rz = clamp(p.z * 0.8 + sign(p.z - q.z || 1) * 3, -F.W + 3, F.W - 3);
+    S.plan[p.t].t = 0;
+  }
   emit(S, e);
 };
 /* 패스 단추. cross 면 골문 앞 동료의 머리로, thru 면 뒷공간으로 */
-function pass(S, p, ix, iz, { cross = false, thru = false, one = false } = {}) {
+function pass(S, p, ix, iz, { cross = false, thru = false, one = false, overlap = false } = {}) {
   const B = (thru && pick(S, p, ix, iz, { thru: true })) || pick(S, p, ix, iz, { cross });
   if (!B) return false;
-  send(S, p, B, { cross, one });
+  send(S, p, B, { cross, one, overlap });
   return true;
 }
 
@@ -793,7 +812,7 @@ export function resolveAsk(S, kind, o = {}) {
   // 쉬움: 골대 안쪽, 골키퍼가 없는 쪽으로 조준을 당겨 준다
   if (chain === 1 && !res && easy(S, t)) {
     const side = sign(z - g.z || aim);
-    z = clamp(z + side * 1.1, -lim[0], lim[0]);
+    z = clamp(z + side * (1.1 - 0.7 * resistance(S, 1 - t)), -lim[0], lim[0]);
     y = clamp(y, 0.5, lim[1]);
   }
   if (res) {
@@ -949,7 +968,7 @@ function plan(S, t) {
   if (g.x == null) g.front = g.wide = g.shift = null;
   const back = ease('x', att ? clamp(bx - 15, -26, 6) : clamp(bx - 10, -F.L + 7.5, -5)),
     front = ease('front', att ? clamp(max(bx + 11, min(eLine, bx + 17)), -4, F.L - 7) : clamp(bx + 11, -15, o && !o.i ? 8 : 14)),
-    wide = ease('wide', att ? 1.06 : 0.66),
+    wide = ease('wide', att ? 1.06 + ((L.wide ?? 0.5) - 0.5) * 0.48 : 0.66),
     shift = ease('shift', b.z * (att ? 0.12 : 0.36));
   // 대형 기준 자리
   for (const p of U) {
@@ -1241,10 +1260,29 @@ export function step(S, dt, I = [{}, {}]) {
           e = HARD[S.hard].easy,
           w = HARD[S.hard].push,
           lead = S.hard === EASY ? 0 : 1;
+        const tier = +S.level[t].slice(1);
         S.L[t] = skillOf(
-          strength(+S.level[t].slice(1), S.hard) +
+          strength(tier, S.hard) +
             (d < 0 ? min(w * 3, -d * w) + (S.late && w ? 0.08 : 0) : d > lead ? -min(0.34, (d - lead) * 0.15) * e : 0),
         );
+        if (S.hard === EASY) {
+          const L = S.L[t], r = resistance(S, t);
+          // 후반 시즌은 공을 더 오래 지키고 직선 돌파보다 패스로 풀어낸다.
+          const stage = clamp((tier - 1) / 5, 0, 1);
+          const pressure = clamp((-d - 1) / 3, 0, 1);
+          L.sp += 0.08 * r + 0.035 * pressure;
+          L.gap *= 1 - 0.15 * stage * r;
+          L.trick = min(0.85, L.trick + 0.18 * r);
+          L.press ||= r > 0.58;
+          L.think *= 1 - 0.24 * r;
+          L.clean = min(0.98, L.clean + 0.05 * r);
+          L.shield = (0.4 + stage * 0.35) * r;
+          L.shoot = min(0.86, L.shoot + stage * 0.1 * r);
+          L.react -= 0.12 * r;
+          L.fool *= 1 - 0.92 * r;
+          L.dive += 0.2 * r;
+          L.tackle += 0.22 * r;
+        }
       }
   }
   const o = owner(S);
@@ -1487,7 +1525,7 @@ function human(S, p, inp, has, o, dt) {
     else if (!p.cool && !p.slide) lunge(S, p);
   }
   if (inp.b || inp.b2) {
-    if (has) pass(S, p, ix, iz, { thru: !!inp.b2 });
+    if (has) pass(S, p, ix, iz, { thru: !!inp.b2, overlap: !!inp.c });
     else if (mine) p.buf = { n: inp.b2 ? 'b2' : 'b', t: 1.1, x: ix, z: iz };
     else {
       let c = null,
@@ -1521,7 +1559,10 @@ function tackle(S, p, dt) {
   }
   if (!q || q.t === p.t || !q.i || q.safe || q.fix) return false;
   const sl = p.slide > 0,
-    r = (sl ? 1.75 : 1.5) + (p.ab.df - 3) * 0.06 + (easy(S, p.t) ? 0.35 : 0);
+    // 공을 감싸는 상대의 등 뒤보다 공이 드러난 쪽에서 태클하는 편이 유리하다.
+    shield = S.L[q.t].shield ?? 0,
+    reach = easy(S, p.t) ? 0.35 * (1 - shield) : 0,
+    r = (sl ? 1.75 : 1.5) + (p.ab.df - 3) * 0.06 + reach;
   if (min(hyp(q.x - p.x, q.z - p.z), hyp(b.x - p.x, b.z - p.z) + 0.15) >= r) return false;
   p.lunge = p.slide = 0;
   // 뒤에서 들어간 태클은 공을 못 뺏고 파울이 되기 쉽다
@@ -1634,7 +1675,7 @@ function duel(S, h, dt) {
         me *
         (h.human ? (easy(S, h.t) ? 0.35 : 0.75) : 1.05 - S.L[h.t].u * 0.35) *
         (1 + (p.ab.df - h.ab.sp) * 0.08) *
-        (far ? 2.4 : 1);
+        (far ? 2.4 : 1 - (S.L[h.t].shield ?? 0));
     if (rnd(S) < r * dt) {
       const a = atan2(b.x - h.x, b.z - h.z) + (rnd(S) < 0.5 ? 1 : -1) * (0.5 + rnd(S) * 0.6);
       release(S, h, h.vx * 0.5 + sin(a) * 6.5, 0.8, h.vz * 0.5 + cos(a) * 6.5);
@@ -1709,7 +1750,9 @@ function collect(S) {
     // 가로채기: 빠른 공은 놓치기도 한다(한 패스에 한 번만 시도)
     if (p.i && !s && b.to != null && S.P[b.to].t !== p.t && v > 9) {
       if (b.miss?.includes(p.k)) continue;
-      const u = hum(S, p.t) ? (easy(S, p.t) ? 0.85 : 0.65) : (0.3 + S.L[p.t].u * 0.42) * (easy(S, 1 - p.t) ? 0.55 : 1);
+      const u = hum(S, p.t)
+        ? easy(S, p.t) ? 0.82 - 0.2 * resistance(S, 1 - p.t) : 0.65
+        : (0.3 + S.L[p.t].u * 0.42) * (easy(S, 1 - p.t) ? 0.55 + 0.58 * resistance(S, p.t) : 1);
       if (rnd(S) > u) {
         (b.miss ??= []).push(p.k);
         if (rnd(S) < 0.4) {
@@ -1735,6 +1778,12 @@ function collect(S) {
     x = b.cross;
   if (!same || p.k === S.pass.from) S.pass = null;
   else {
+    if (S.pass.back && S.pass.to === p.k) {
+      S.stat.oneTwos[p.t]++;
+      heat(S, p.t, 0.16);
+      emit(S, { e: 'oneTwo', t: p.t, k: p.k, from: S.pass.from });
+    }
+    S.pass.back = false;
     S.pass.to = p.k;
     if (p.i) heat(S, p.t, 0.025);
   }
@@ -2045,7 +2094,7 @@ function brain(S, p, dt) {
       p.think = L.think + rnd(S) * 0.3;
       const X = p.x * s,
         may = S.T > S.next[p.t] && !S.calm;
-      if (may && rnd(S) < (gd < 13 ? 0.85 : gd < 20 ? 0.45 : gd < 25 ? 0.12 * L.u : 0) * L.shoot) {
+      if (may && rnd(S) < (gd < 13 ? 0.85 : gd < 20 ? 0.45 : gd < 25 ? 0.12 * L.u * (0.25 + 1.5 * (L.long ?? 0.5)) : 0) * L.shoot) {
         S.next[p.t] = S.T + gapOf(S, p.t) * (0.8 + rnd(S) * 0.5);
         wantShot(S, p, rnd(S) < 0.5 ? 1 : -1);
         return null;
@@ -2056,7 +2105,7 @@ function brain(S, p, dt) {
         resolveAsk(S, 'good');
         return null;
       }
-      if (abs(p.z) > 10 && X > F.L - 15 && rnd(S) < 0.65) {
+      if (abs(p.z) > 10 && X > F.L - 15 && rnd(S) < 0.4 + 0.5 * (L.wide ?? 0.5)) {
         pass(S, p, 0, 0, { cross: true });
         return [0, 0];
       }
@@ -2070,7 +2119,8 @@ function brain(S, p, dt) {
       const B = pick(S, p, 0, 0, { ai: true });
       if (B) {
         const fwd = (B.x - p.x) * s > 3;
-        if (rnd(S) < (near < 3 ? 0.62 : fwd && B.open > 2 ? 0.34 : 0.1) + tired && (B.open > 1 || near < 2)) {
+        const quickPass = (L.shield ?? 0) * (near < 4 ? 0.45 : 0.13);
+        if (rnd(S) < (near < 3 ? 0.62 : fwd && B.open > 2 ? 0.34 : 0.1) + tired + quickPass && (B.open > 1 || near < 2)) {
           send(S, p, B);
           return [0, 0];
         }

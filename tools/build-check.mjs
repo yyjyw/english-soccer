@@ -78,6 +78,14 @@ try {
   if (b0 !== false) bad.push('첫 화면에서 뒤로 가기로 앱을 끝낼 수 없음');
   await p.evaluate(() => document.querySelector('#play')?.click());
   await p.waitForFunction(() => !document.getElementById('hud').hidden, null, { timeout: 120000 });
+  await shot('app-lineup');
+  const panels = await p.evaluate(() => {
+    const btn = document.querySelector('[data-x=k]').getBoundingClientRect();
+    const lineup = document.querySelectorAll('.matchsheet svg.board').length;
+    return { lineup, inView:btn.top>=0&&btn.bottom<=innerHeight, players:SG.G.S.P.length, halfLength:SG.G.S.len };
+  });
+  console.log('경기 전 배치',panels);
+  if (!panels.inView || panels.lineup!==2 || panels.players!==22) bad.push('선발 화면 확인 필요');
   // 시작 안내를 넘기고 경기가 돌 때까지 단추를 누른다
   for (let i = 0; i < 25; i++) {
     if (await p.evaluate(() => document.getElementById('panel').hidden)) break;
@@ -103,6 +111,22 @@ try {
   await p.waitForTimeout(200);
   const h2 = await p.evaluate(() => document.getElementById('panel').hidden);
   console.log('경기에서 뒤로 가기', b1, JSON.stringify(t1), '/ 다시 뒤로 가기', b2, h2 ? '(이어서 함)' : '(멈춤 화면이 안 닫힘)');
+  // 슛 상황으로 이동해 문제와 연속 정답 선택지를 검증한다.
+  await p.evaluate(() => {
+    const S = SG.G.S;
+    S.phase='ask';
+    S.ask={t:0,k:9,how:'shot',aim:1};
+    S.ball.owner=9;
+    S.ball.last=0;
+    SG.st.render=()=>{};
+    SG.tick(.03);
+  });
+  await p.waitForSelector('[data-o]',{timeout:8000});
+  await p.waitForTimeout(650);
+  await shot('app-question');
+  await p.evaluate(()=>[...document.querySelectorAll('[data-o]')].find(x=>x.textContent===SG.q[1]).click());
+  await p.waitForSelector('[data-x=more]',{timeout:6000});
+  if(await p.evaluate(()=>SG.G.ok[0]!==1))bad.push('정답 횟수 확인 필요');
   if (!b1 || !b2 || !h2) bad.push('경기 중 뒤로 가기가 멈춤 화면을 여닫지 못함');
 } catch (e) {
   bad.push('멈춤 ' + e.message.split('\n')[0]);
