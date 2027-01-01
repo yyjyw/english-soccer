@@ -144,11 +144,14 @@ final class Speech {
 
     @JavascriptInterface
     public void stop() {
-        main.post(() -> {
-            id++;
-            waiting = null;
-            if (tts != null && ready) tts.stop();
-        });
+        if (Looper.myLooper() == Looper.getMainLooper()) stopOnMain();
+        else main.post(this::stopOnMain);
+    }
+
+    private void stopOnMain() {
+        id++;
+        waiting = null;
+        if (tts != null && ready) tts.stop();
     }
 
     void shutdown() {

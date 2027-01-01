@@ -122,3 +122,12 @@ test('보통 슛은 가까울수록 잘 들어가고, 약한 슛은 거의 안 �
   assert.ok(d[3] < d[2] && d[4] < 0.12, `먼 슛 ${d[3]} ${d[4]}`);
   assert.ok(weak < 0.2, `약한 슛 ${weak}`);
 });
+
+test('말하기 울트라 슛 360개가 전후반 양쪽 골문 안에 들어가며 속도 상한을 지킨다',()=>{
+  let seed=0;
+  for(const t of [0,1]) for(const half of [1,2])
+    for(let i=0;i<10;i++) for(let j=0;j<9;j++){
+      const r=shoot({t,half,x:(2*i/9-1)*(F.L-.4),z:(j/4-1)*(F.W-.4),chain:3,seed:++seed,o:{ultra:true}});
+      assert.ok(r.goal&&r.top<=45.01&&r.sec<4);
+    }
+});

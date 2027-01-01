@@ -4,6 +4,8 @@ import {allStages,current,makeClub,matchSetup,finishMatch,learn,migrateSave,appl
 import {startLesson,demoInput,LESSON,createTracker,bonusText} from './lessons.js';
 import {MEMBERS,teamNames,CAP_SLOT,starters,bench,substitute} from './squad.js';
 import {drawCrest} from './clubs.js';
+import {canSpeak,listen,cancelListening} from './speech.js';
+import {updateCall,consumeCall} from './runs.js';
 import {narrate,stopVoice} from './voice.js';
 // 화면 흐름: 메뉴 → 경기(전반, 하프타임, 후반) 또는 승부차기 → 문제 → 결과
 import { createStage, TEAMCOL } from './stage.js';
@@ -103,6 +105,10 @@ const V=UX, existing=!!set.career, oldHome=set.sq[0];
 set=migrateSave(set,'별빛 축구단');
 set.lg=String(existing ? Math.min(current(set.career),+set.lg||1) : current(set.career));
 if(set.mode==='cup')set.mode='league';
+if(['K','A2'].includes(set.lev)){
+  set.career=setAge(set.career,set.lev==='K'?'low':'high');
+  set.lev='auto';
+}
 set.age=set.career.age;
 if(set.lev==='psg'&&!set.pq)set.lev='auto';
 set.sq[0]=teamNames(set.lineup,oldHome,'ko');
@@ -170,8 +176,6 @@ function drawMenu() {
   ]);
   seg('s-lev', 'lev', [
     ['auto','단계별 영어','정답률에 맞춰 조절'],
-    ['K', '축구 영어', '초등 고학년'],
-    ['A2', '초등 영어', 'A1–A2'],
     ['B1', '중등', 'B1'],
     ['B2', '고등', 'B2'],
     ['C1', '성인', 'C1'],
@@ -256,7 +260,7 @@ function home() {
     .join('');
   $('mt').innerHTML =
     `<button type="button" data-m="club"><img src="${V.crest(a)}" alt=""><span><b>${nm('na', a)}</b><small>선수 카드</small></span></button><i lang="en">VS</i><button type="button" data-m="rival"><img src="${V.crest(b)}" alt=""><span><b>${s ? b.ko : nm('nb', b)}</b><small>${lg ? `${match.stage.final?'컵 결승':'리그 일정 보기'}` : '상대 바꾸기'}</small></span></button>`;
-  $('play').innerHTML = `<span>${isPk() ? '승부차기 시작' : '경기 시작'}</span><small>${MODES[set.mode]}, ${HN[hd()]}, ${LEVN[set.lev]}</small>`;
+  $('play').innerHTML = `<span>${isPk() ? '승부차기 시작' : '경기 시작'}</span><small>${MODES[set.mode]}, ${HN[hd()]}, ${set.lev==='auto'?AGES[set.age].ko+' 영어':LEVN[set.lev]}</small>`;
 }
 const LEVN = { auto:'단계별 영어', K: '축구 영어', A2: '초등 영어', B1: '중등 영어', B2: '고등 영어', C1: '성인 영어', my: '내 단어장', psg: '내 지문' };
 $('nav').innerHTML = [
@@ -283,6 +287,10 @@ function sync() {
   const d = new FormData($('f')),
     m = set.mode;
   for (const k of ['camera','tactic','age','mode', 'lg', 'hard', 'lev', 'n', 'pn']) set[k] = d.get(k) || set[k];
+  if(set.age!==set.career.age){
+    set.lev='auto';
+    $('lev-auto').checked=true;
+  }
   if(set.age!==set.career.age)set.career=setAge(set.career,set.age);
   for (const k of TX) set[k] = $(k).value;
   for (const k of CK) set[k] = $(k).checked;
@@ -444,7 +452,7 @@ function getQ(kind) {
   let q = null;
   if (bank && set.lev !== 'my' && set.lev !== 'psg')
     try {
-      q = bank.nextQuestion({ level:set.lev==='auto'?questionLevel(match.english,kind):set.lev, types:set.lev==='auto'?match.english.types:undefined, kind, seen, miss: set.miss });
+      q = bank.nextQuestion({ age:set.lev==='auto'?set.age:undefined, progress:match.english.d, level:set.lev==='auto'?questionLevel(match.english,kind):set.lev, types:set.lev==='auto'?match.english.types:undefined, kind, seen, miss: set.miss });
     } catch (e) {
       console.warn('문제 은행', e.message);
     }
@@ -649,7 +657,7 @@ const TRY = [
     ['You got it!', '바로 그거예요!'],
     ['Perfect!', '완벽해요!'],
   ];
-const full = (q) => q[7]?.say || (/___/.test(q[0]) ? q[0].replace('___', q[1]) : q[1]),
+const full = (q) => q[7]?.speak || q[7]?.say || (/___/.test(q[0]) ? q[0].replace('___', q[1]) : q[1]),
   readQ = (q) => (q[7]?.say ? q[7].say : q[0].replace(/___/g, ', what, '));
 /* 제한 시간 막대. 시간이 다 되면 기다리던 단추 대신 null 을 돌려준다 */
 function timer(ms) {
@@ -824,6 +832,39 @@ const shotOf = (n, how) =>
   how === 'head' && n > 1 ? '오버헤드 킥' : n === 1 && how === 'head' ? '헤딩 슛' : n === 1 && how === 'fk' ? '감아 차기' : CHAIN[n].ko;
 /* 슛 한 번의 문제 풀이. 맞힐 때마다 지금 찰지 더 모을지 고른다.
    돌려주는 값: {n 연속 정답 수, fast 첫 문제를 빨리 맞힘, stolen} */
+// Speech is only armed after the child explicitly starts a turn.
+async function echoShot(phrase,n) {
+  const g=G;
+  let note='영어 단어가 얼마나 일치하는지 확인해요. 발음 점수는 매기지 않아요.';
+  while(G===g){
+    P(`<section class="echo"><h2>말하기 슛</h2>
+      <p lang="en">${esc(phrase)}</p>
+      <div role="status" id="echoNote">${note}</div>
+      <small>마이크는 선택 사항이에요. Android 12 이상과 기기 내 영어 음성 인식이 필요해요. 앱은 음성을 저장하거나 보내지 않아요.</small>
+      <div class="chs"><button data-x="fire">그대로 차기</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic">말하기 시작</button></div></section>`);
+    const b=await click('[data-x]');
+    if(!b||G!==g||b.dataset.x==='fire')return {n,fast:false};
+    if(b.dataset.x==='model'){speak(phrase,.76);continue;}
+    stopVoice();
+    const status=$('echoNote');
+    status.textContent='마이크 준비 중…';
+    for(const el of $('panel').querySelectorAll('[data-x]')){
+      if(el.dataset.x==='fire')el.onclick=cancelListening;
+      else el.disabled=true;
+    }
+    const result=await listen(phrase,()=>{status.textContent='지금 말해 보세요!';});
+    if(G!==g)return;
+    if(result.status==='cancelled')return {n,fast:false};
+    if(result.power>0){
+      const ultra=result.power===2;
+      status.textContent=ultra?'문장이 일치해요! 울트라 슈퍼 파워 슛!':'비슷하게 들렸어요! 파워 슛!';
+      SFX.ok();
+      await wait(750);
+      return {n:ultra?3:Math.max(2,n),fast:true,ultra};
+    }
+    note=({denied:'마이크 권한이 꺼져 있어요. 그대로 차도 괜찮아요.',unavailable:'기기 내 영어 음성 인식을 사용할 수 없어요. 영어 팩을 확인해 주세요.',timeout:'말소리가 들리지 않았어요. 다시 해 볼까요?',miss:'문장이 다르게 들렸어요. 천천히 듣고 다시 해 볼까요?'})[result.status]||'인식을 마치지 못했어요. 다시 하거나 그대로 찰 수 있어요.';
+  }
+}
 async function duel(t, how = 'shot', far = false) {
   const g = G,
     one = how === 'pen' || G.kind === 'drill',
@@ -882,6 +923,8 @@ async function duel(t, how = 'shot', far = false) {
       }
       return { n, fast };
     }
+    const phrase=how==='shot'&&q[7]?.speak;
+    const echo=phrase&&canSpeak()?'<button data-x="echo" class="echoBtn">말하기 슛<small>문장을 따라 하면 울트라 슛!</small></button>':'';
     const more = shotOf(n + 1, how),
       tip1 =
         n === 1
@@ -896,11 +939,13 @@ async function duel(t, how = 'shot', far = false) {
       tip2 = n === 1 ? (sure2 ? '맞히면 여기서 차도 골' : '더 세고 멀리 날아가요') : '경기장 어디서 차도 골';
     // 더 모으는 것이 도움이 될 때 그 단추를 눈에 띄게 한다
     P(
-      `<div class="qh">${tag(t)}<b><span lang="en">${en}</span> ${ko}</b></div>${chainBar(n, 1)}<div class="chs"><button data-x="shoot" class="${(n === 1 && far) || (n === 2 && !sure2) ? '' : 'go'}">지금 차기<small>${shotOf(n, how)}, ${tip1}</small></button><button data-x="more" class="more">한 문제 더<small>${more}, ${tip2}</small></button></div><p lang="en" style="margin:0">${wordy(full(q))} <span lang="ko">${esc(q[5])}</span></p>`,
+      `<div class="qh">${tag(t)}<b><span lang="en">${en}</span> ${ko}</b></div>${chainBar(n, 1)}<div class="chs"><button data-x="shoot" class="${(n === 1 && far) || (n === 2 && !sure2) ? '' : 'go'}">지금 차기<small>${shotOf(n, how)}, ${tip1}</small></button><button data-x="more" class="more">한 문제 더<small>${more}, ${tip2}</small></button>${echo}</div><p lang="en" style="margin:0">${wordy(full(q))} <span lang="ko">${esc(q[5])}</span></p>`,
     );
-    speak(en, 1);
+    if(set.auto&&q[7]?.speak)speak(q[7].speak,.88);
+    else speak(en, 1);
     const b = await click('[data-x]');
     if (G !== g) return;
+    if (b?.dataset.x==='echo')return echoShot(phrase,n);
     if (!b || b.dataset.x !== 'more') return { n, fast };
   }
 }
@@ -1156,10 +1201,10 @@ async function keepSolo(s, how) {
     dr = G.kind === 'drill',
     lv = dr ? 1 : Math.max(1,Math.min(6,Math.round(match.lv))),
     h = dr ? 0 : hd(),
-    tier = lv <= 2 || h === EASY ? 0 : lv <= 4 ? 1 : 2,
+    tier = set.lev==='auto' ? ({low:0,mid:1,high:2,middle:2}[set.age]??1) : lv <= 2 ? 0 : lv <= 4 ? 1 : 2,
     i = R(6),
     v = R(2),
-    call = h===EASY ? CALLEN[i]+'!' : CALL[tier][i][v],
+    call = tier===0 && h===EASY ? CALLEN[i]+'!' : CALL[tier][i][v],
     soft = h === EASY || (!h && lv <= 2),
     nm = turn(0),
     ms =
@@ -1633,7 +1678,25 @@ const mc = $('map').getContext('2d');
 let mn = 0;
 function overlay(S) {
   const Q = $('hud').classList.contains('quiet');
+  $('runner5').hidden=true;
   if (Q) return;
+  if(G.kind==='league'&&!busy&&!rp){
+    const call=updateCall(G,S,dir(S,0),k=>PL(k).no,(p)=>st.CAM.screen(p.x,2.8,p.z),innerWidth,innerHeight);
+    if(call){
+      if(call.start){
+        caption(call.en,call.ko);
+        speak(call.en,.93,4);
+      }
+      if(call.won){SFX.boost();caption('Shoot now!', '지금 슛! 문제 없이 강슛!');speak('Shoot now!',1,4);}
+      if(call.point){
+        const e=$('runner5');
+        e.hidden=false;
+        e.textContent=call.ready?'슛! '+Math.ceil(call.until-S.T):'▼ '+call.no;
+        e.classList.toggle('hot',!!call.ready);
+        e.style.transform='translate('+call.point[0]+'px,'+(call.point[1]-(call.ready?38:4))+'px) translate(-50%,-100%)';
+      }
+    }
+  }
   let o = null;
   for (const t of [0, 1]) {
     const e = $('nm' + t),
@@ -2003,7 +2066,7 @@ const wideOff = () => {
   $('hud').classList.remove('wide');
 };
 /* 2연속·3연속 정답 슛의 연출: 힘을 모으는 장면 → 공을 따라가는 카메라 */
-async function cinematic(k, n) {
+async function cinematic(k, n, ultra=false) {
   // 화면 쪽에 강한 슛 연출(st.cine)이 있으면 힘 모으는 장면만 짧게 보여 주고 나머지는 맡긴다
   const g = G,
     p = G.S.P[k],
@@ -2015,8 +2078,8 @@ async function cinematic(k, n) {
   crowdBed(0.03);
   SFX.charge(n);
   st.joy(n > 2 ? 0.9 : 0.6, p.t);
-  big(n > 2 ? 'LEGEND SHOT!' : 'POWER SHOT!', 0, n > 2 ? '#6a5cff' : '#ff8a1f');
-  const cs = n > 2 ? ['#59dcff', '#7d70ff', '#ffffff'] : ['#ffd54a', '#ff8a1f'];
+  big(ultra?'ULTRA SHOT!':n > 2 ? 'LEGEND SHOT!' : 'POWER SHOT!', 0, n > 2 ? '#6a5cff' : '#ff8a1f');
+  const cs = ultra?['#ffcb52','#fff7c9','#ff694e','#ffffff']:n > 2 ? ['#59dcff', '#7d70ff', '#ffffff'] : ['#ffd54a', '#ff8a1f'];
   for (let i = 0; i < cs.length; i++) {
     st.FX.shock(p.x, 0.15, p.z, cs[i]);
     await wait(T / cs.length);
@@ -2188,6 +2251,11 @@ async function shotTime() {
   let o = {},
     kind,
     n = 0;
+  if (consumeCall(g,S,k,t,how)){
+    G.shooter=k;
+    resolveAsk(S,'super',{chain:1});
+    return;
+  }
   if (!human(t) && how !== 'pen' && !mayAsk(G.gate, 'keeper', S.T || 0, S.half)) {
     // 듣기 문제가 너무 잦으면 경기를 멈추지 않고 우리 골키퍼가 알아서 막는다
     G.shooter = null;
@@ -2216,7 +2284,13 @@ async function shotTime() {
     if (d.stolen) {
     } else if (n > 1) {
       if (kind === 'ace') o = { res: 'goal' };
-      await cinematic(k, how === 'head' ? 2 : n);
+      if(d.ultra){
+        o.ultra=true;
+        G.pow[t]=3;
+        st.charge?.(k,3);
+        score();
+      }
+      await cinematic(k, how === 'head' ? 2 : n, d.ultra);
       if (G !== g) return;
     } else if (how === 'fk' || how === 'pen') {
       if (kind === 'weak') {
@@ -2361,6 +2435,17 @@ const formSeg = (t) =>
     )
     .join('')}</div>`;
 $('panel').addEventListener('change', (e) => {
+  if(e.target.id==='preGrade'&&G){
+    set.age=e.target.value;
+    set.career=setAge(set.career,set.age);
+    set.lev='auto';
+    $('age-'+set.age).checked=true;
+    $('lev-auto').checked=true;
+    match=matchSetup(set.career,+set.lg,FORM);
+    loadDeck();
+    keep();
+    return;
+  }
   if(e.target.id==='prePlan'&&G){
     set.tactic=SIM.setTactic(G.S,e.target.value);
     keep();
@@ -2415,12 +2500,12 @@ async function startMatch(duel = null) {
   st.CAM.cut();
   P(
     `<div class="matchsheet">
-        <div class="sheetTitle"><b>${ai?match.stage.title:'둘이서 경기'}</b><span>${ai?match.english.focus:'11 VS 11'}</span>${ai?`<select id="prePlan" aria-label="경기 전술">${tacticChoices.map(([id,title])=>`<option value="${id}" ${id===set.tactic?'selected':''}>${title}</option>`).join('')}</select>`:''}<button data-x="leave">닫기</button></div>
+        <div class="sheetTitle"><b>${ai?match.stage.title:'둘이서 경기'}</b>${set.lev==='auto'?`<select id="preGrade" aria-label="영어 학년">${Object.entries(AGES).map(([id,a])=>`<option value="${id}" ${id===set.age?'selected':''}>${a.ko} 영어</option>`).join('')}</select>`:`<span>${LEVN[set.lev]}</span>`}${ai?`<select id="prePlan" aria-label="경기 전술">${tacticChoices.map(([id,title])=>`<option value="${id}" ${id===set.tactic?'selected':''}>${title}</option>`).join('')}</select>`:''}<button data-x="leave">닫기</button></div>
         <div class="sides">${[0,1].map(t=>`<section>
           <img src="${$(t?'cb':'ca').src}" alt=""><strong>${esc(G.name[t])}</strong>
           ${human(t)?`<select data-f="${t}" aria-label="${t+1}팀 포메이션">${Object.entries(FORM).map(([id,f])=>`<option value="${id}" ${id===G.S.form[t]?'selected':''}>${f.n} · ${f.ko}</option>`).join('')}</select>`:`<b>${FORM[G.S.form[t]].n}</b>`}
           ${board(t,G.S.form[t])}</section>`).join('')}</div>
-        <p>${ai?match.stage.club.tip:'슛을 누르면 영어 문제가 나와요.'} ${tall?'가로로 돌려 보세요.':ai&&set.tapPass!==false?'공을 가진 채 동료를 톡 누르면 패스!':'패스 버튼을 길게 누르면 스루패스!'}</p>
+        <p>${ai?match.stage.club.tip:'슛을 누르면 영어 문제가 나와요.'} ${tall?'가로로 돌려 보세요.':ai&&set.tapPass!==false?'동료가 부른 번호에 패스하면 4초간 바로 강슛!':'패스 버튼을 길게 누르면 스루패스!'}</p>
       </div>`,
     1,
   );
@@ -2880,6 +2965,7 @@ function heroSync(dt) {
   if (pod != null && Math.random() < dt * 0.8) st.FX.confetti(0, 2, [TEAMCOL[pod], '#ffd54a', '#fff']);
 }
 function toMenu() {
+  cancelListening();
   contacts.clear();
   stopVoice();
   st.cine?.stop();
@@ -3003,7 +3089,7 @@ const lessonTip = l => l.what;
 async function practiceShot(g) {
   const { run } = g.practice;
   g.practice.pending = true;
-  const q = pick(run.lesson.quiz);
+  const q = getQ('shot');
   ask.how = g.S.ask.how;
   const a = await ask(0,q,shuf(q.slice(1,5)),{how:g.S.ask.how});
   if (G !== g) return;
@@ -3883,6 +3969,11 @@ $('f').onsubmit = (e) => {
 };
 /* 뒤로 가기(앱): 다시 보기 넘기기 → 창 닫기 → 멈춤 → 처음 화면 */
 self.onAndroidBack = self.appBack = () => {
+  if($('panel').querySelector('#echoNote')&&!$('panel').hidden){
+    cancelListening();
+    $('panel').querySelector('[data-x=fire]')?.click();
+    return true;
+  }
   if(!$('setup').hidden){$('setok').click();return true;}
   if (rp) {
     endReplay();

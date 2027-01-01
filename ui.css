@@ -2907,7 +2907,7 @@ body.touch .keys {
 .timeOut+.row button {flex:1}
 .timeOut+.row .go {font-size:20px}
 .sheetTitle:has(select) {grid-template-columns:auto 1fr auto auto}
-#prePlan {
+#prePlan,#preGrade {
   color:var(--ice); background:#102745; border:1px solid #456883;
   border-radius:6px; padding:7px 10px; font:600 15px/1.2 'IBM Plex Sans KR',sans-serif;
 }
@@ -2924,7 +2924,7 @@ body.touch .keys {
 @media(max-width:670px){
   #rp b {display:none}
   #rp button {padding:0 9px;font-size:14px}
-  #prePlan {font-size:13px;padding:6px}
+  #prePlan,#preGrade {font-size:13px;padding:6px}
 }
 @media(max-width:500px){
   #rp {flex-wrap:wrap}
@@ -2946,3 +2946,23 @@ body.touch .keys {
 .bookRows .nowReading {background:#134953}
 .bookRows [data-quiz] {color:var(--hi)}
 @media(max-width:580px){.bookRows article{flex-wrap:wrap}.bookRows article div{flex-basis:85%}.bookRows button{flex:1}.bookTabs button{font-size:12px}.phead:has([data-x=book]) h2{font-size:16px}}
+
+/* In-play passing cue and optional spoken shot */
+#runner5 {position:absolute;top:0;left:0;pointer-events:none;padding:3px 9px;border-radius:14px;
+  font:bold 15px/1.2 sans-serif;color:#092333;background:#79ffdc;box-shadow:0 2px 9px #00132277}
+#runner5.hot {background:#ffdf65}
+.quiet #runner5 {display:none}
+#panel .chs {display:flex;gap:7px;margin:7px auto;justify-content:center}
+#panel .chs button {flex:1;min-width:0;padding:8px 5px;font-size:clamp(14px,2vw,19px)}
+#panel .chs small {display:block;font-size:clamp(11px,1.5vw,14px);margin-top:3px}
+#panel .chs .echoBtn {background:linear-gradient(115deg,#3a2a8c,#7635b8);color:white;border:1px solid #d7bcff}
+#panel .echo {max-width:720px;text-align:center;margin:auto}
+#panel .echo p {font:700 clamp(22px,3vw,34px)/1.25 sans-serif;margin:8px auto;color:#075d62}
+#panel .echo small {display:block;color:#475a68;font-size:13px;margin:7px auto}
+#echoNote {font-weight:600}
+#panel .sheetTitle:has(#preGrade) {grid-template-columns:1fr auto auto auto}
+@media(max-width:650px){
+  #panel .sheetTitle:has(#preGrade) b {display:none}
+  #panel .sheetTitle:has(#preGrade) {grid-template-columns:1fr 1fr auto}
+  #panel .sheetTitle select {min-width:0;font-size:13px}
+}

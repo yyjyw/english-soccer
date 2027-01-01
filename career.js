@@ -198,8 +198,9 @@ export const SKILLS = [
 export const LEVELS = ['K', 'A2', 'B1', 'B2'];
 // from, to: 첫 판과 마지막 판의 영어 난이도(0 K, 1 A2, 2 B1, 3 B2). opp: 상대 힘에 더하는 값
 export const AGES = {
-  low: { ko: '초등 저학년', en: 'Grades 1–3', from: 0, to: 1.3, opp: -0.5 },
-  high: { ko: '초등 고학년', en: 'Grades 4–6', from: 0.2, to: 2.4, opp: 0 },
+  low: { ko: '초등 저학년', en: 'Grades 1–2', from: 0, to: 1.3, opp: -0.5 },
+  mid: { ko: '초등 중학년', en: 'Grades 3–4', from: 0.1, to: 1.8, opp: -0.25 },
+  high: { ko: '초등 고학년', en: 'Grades 5–6', from: 0.2, to: 2.4, opp: 0 },
   middle: { ko: '중학생', en: 'Middle school', from: 1, to: 2.6, opp: 0.3 },
 };
 export const ageOf = (a) => (Object.hasOwn(AGES, a) ? a : 'high');
@@ -220,7 +221,11 @@ export function englishAt(n, age = 'high', adj = 0, help = 0) {
     level: LEVELS[i],
     next: LEVELS[Math.min(LEVELS.length - 1, i + 1)],
     up: i + 1 < LEVELS.length ? f : 0,
-    focus: ko,
+    focus: ({
+      low: ['물건과 색깔', '장소와 동작', '좋아하는 것', '짧은 단서 듣기'],
+      mid: ['일상과 약속', '요일과 순서', '과거와 현재', '대화 속 단서'],
+      high: ['시제와 문장', '비교와 순서', '조건과 선택', '여러 단서 추론'],
+    })[age]?.[Math.floor((n-1)/5)] ?? ko,
     types: [...types],
     talk: talk.map((x) => [...x]),
   };

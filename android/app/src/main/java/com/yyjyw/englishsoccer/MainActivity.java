@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
 
     private WebView web;
     private Speech speech;
+    private LocalSpeech mic;
+    private boolean resumed;
     private long lastBack = -10000;
     private long lastCrash = -100000;
 
@@ -83,6 +85,9 @@ public final class MainActivity extends Activity {
         s.setUseWideViewPort(true);
 
         web.addJavascriptInterface(speech, "AndroidTTS");
+        mic = new LocalSpeech(this, web, speech);
+        if (resumed) mic.resume();
+        web.addJavascriptInterface(mic, "LocalMic");
         web.setWebChromeClient(new WebChromeClient());
         final Assets files = new Assets(getAssets());
         web.setWebViewClient(new WebViewClient() {
@@ -100,6 +105,7 @@ public final class MainActivity extends Activity {
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 // 메모리가 모자라 화면 프로그램이 꺼지면 앱을 죽이지 않고 새로 연다
                 if (v != web) return true;
+                mic.close();
                 speech.attach(null);
                 web = null;
                 setContentView(new View(MainActivity.this));
@@ -144,6 +150,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        resumed = false;
+        mic.pause();
         speech.stop();
         if (web != null) web.onPause(); // 웹에는 visibilitychange 로 전해져 경기가 멈춘다
         super.onPause();
@@ -152,12 +160,27 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (web != null) web.onResume();
+        mic.resume();
+    }
+
+    @Override
+    protected void onStop() {
+        mic.stop();
+        super.onStop();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == LocalSpeech.REQUEST_AUDIO) mic.permissionResult(results);
     }
 
     @Override
     protected void onDestroy() {
         speech.attach(null);
+        mic.close();
         speech.shutdown();
         if (web != null) {
             WebView w = web;

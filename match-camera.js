@@ -5,8 +5,8 @@ const clamp = (v, lo, hi) => max(lo, min(hi, v));
 const SHOTS = {
   // [거리, 내려다보는 각도, 세로 화각, 추적 감쇠 시간]
   wide: [37, 36, 31, 0.38],
-  auto: [30.5, 29, 28, 0.32],
-  action: [25, 24, 26, 0.25],
+  auto: [27.5, 24, 27, 0.30],
+  action: [22, 18, 26, 0.24],
 };
 export const cameraMode = mode => Object.hasOwn(SHOTS, mode) ? mode : 'auto';
 
@@ -44,7 +44,7 @@ export function createMatchFramer() {
       leadX = clamp(speed.x * lag, -5.5, 5.5),
       leadZ = clamp(speed.z * lag, -3, 3),
       extra = wide ? 1 : max(0.87, zoom) + rush * 0.14 + airborne * 0.035,
-      base = distance * extra,
+      base = distance * extra * (portrait && !wide ? 1.14 : 1),
       half = tan(angle * PI / 360) * max(1, (portrait ? 1.32 : 1.6) / aspect),
       y = 0.8 + airborne;
     let left = b.x, right = b.x, far = b.z, near = b.z;

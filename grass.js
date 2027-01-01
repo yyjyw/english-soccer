@@ -72,7 +72,7 @@ vec3 turf(vec2 p,float w){vec3 n1=TC(p*.021).rgb,n2=TC(p.yx*.083+.3).rgb;
  float k=3.14159*uMow.x*(w+.05);float band=mix(mowing(p.x,k),mowing(p.y,k),uMow.y)*inside(p);
  vec2 q=abs(p);vec2 m=(q-vec2(${f(F.L - 1.5)},0.))/vec2(2.1,3.0);float wear=exp(-dot(m,m))*.95;m=(q-vec2(${f(F.L - SPOT)},0.))/vec2(.8,.7);wear+=exp(-dot(m,m))*.45;m=q/vec2(1.5,1.3);wear+=exp(-dot(m,m))*.28;m=(q-vec2(0.,${f(F.W - 0.3)}))/vec2(9.,.6);wear+=exp(-dot(m,m))*.16;
  wear*=smoothstep(.25,.72,n2.g*.6+n2.b*.4+wear*.12);return vec3(band,clamp(wear,0.,1.),n1.r*.65+n2.r*.35);}
-vec3 green(vec3 t,float h){vec3 c=mix(vec3(.012,.093,.017),vec3(.044,.174,.029),t.z);c=mix(c,vec3(.168,.140,.066),t.y*.62);return c;}
+vec3 green(vec3 t,float h){vec3 c=mix(vec3(.015,.081,.010),vec3(.057,.154,.022),t.z);c=mix(c,vec3(.168,.140,.066),t.y*.62);return c;}
 `;
 export function buildGrass(scene, U, { low = false } = {}) {
   const GR = {
@@ -122,8 +122,8 @@ export function buildGrass(scene, U, { low = false } = {}) {
   }
   gH=m.z;vec3 nz=texture2D(tC,p*.37+.11).rgb;
   // 깎은 결: 결이 눕는 쪽에 따라 밝기가 달라진다. 아주 은은하게
-  float lean=t.x*(.158+.045*vd.x);
-  vec3 c=green(t,gH)*(1.+lean)*(.91+.18*nz.g)*(.93+.14*nz.r);
+  float lean=t.x*(.235+.045*vd.x);
+  vec3 c=green(t,gH)*(1.+lean)*(.87+.26*nz.g)*(.91+.18*nz.r);
   vec3 bl=a*2.5;bl=mix(vec3(1.),bl*bl*.92+.04,1.-.55*smoothstep(6.,30.,dist));c*=bl;
   float out_=1.-inside(p);c*=1.-.16*out_;
   // 광고판 바깥은 짙은 인조 잔디
@@ -132,7 +132,7 @@ export function buildGrass(scene, U, { low = false } = {}) {
   c*=1.10-.26*dot(p/vec2(${f(F.L + 6)},${f(F.W + 6)}),p/vec2(${f(F.L + 6)},${f(F.W + 6)}));
   gLn=chalk(p+(nz.rb-.5)*.016,dx,dy);float ln=gLn*mix(1.,smoothstep(.02,.42,gH+.10),(1.-smoothstep(3.,14.,dist))*.75);ln*=.90+.10*nz.b;
   c=mix(c,vec3(.74,.78,.74)*(.80+.30*gH),ln*.95);
-  c=mix(c,vec3(.42,.70,.86)*(.8+.3*nz.r),uIce);diffuseColor.rgb=c;gN=vec3((m.x-.5)*2.2,1.,(m.y-.5)*2.2);gN.xz*=(1.-smoothstep(18.,60.,dist))*(1.-.85*uIce)*(1.-.4*gLn);gN.x+=t.x*.05;`,
+  c=mix(c,vec3(.42,.70,.86)*(.8+.3*nz.r),uIce);diffuseColor.rgb=c;gN=vec3((m.x-.5)*2.2,1.,(m.y-.5)*2.2);gN.xz*=(1.-smoothstep(18.,60.,dist))*(1.-.85*uIce)*(1.-.4*gLn);gN.x+=t.x*.026;`,
         )
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.84,.70,gH),.08,uIce);')
         .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(normalize(gN),0.)).xyz);')
@@ -178,7 +178,7 @@ export function buildGrass(scene, U, { low = false } = {}) {
    float y=position.y,wd=.0024+.00062*cd;vec2 side=vec2(-bd.y,bd.x),wnd=vec2(sin(bp.x*2.1+bp.y*1.3+uTime*1.7),cos(bp.y*1.9-bp.x+uTime*1.3))*.12;
    vec2 off=bd*y*y*(.35+.6*fract(sd.w*7.3))*hh+wnd*y*y*hh+vec2(t.x*.25,0.)*y*hh+side*position.x*wd;
    vec3 transformed=vec3(bp.x+off.x,y*hh*(1.-.12*y),bp.y+off.y);
-   float ln=chalk(bp,vec2(.012,0.),vec2(0.,.012));vec3 vd=normalize(cameraPosition-transformed);float lean=t.x*(.158+.045*vd.x);
+   float ln=chalk(bp,vec2(.012,0.),vec2(0.,.012));vec3 vd=normalize(cameraPosition-transformed);float lean=t.x*(.235+.045*vd.x);
    vCol=green(t,.5)*(1.+lean)*(.62+.95*y)*(.78+.5*fract(sd.w*13.7));vCol*=mix(vec3(1.),vec3(1.22,1.02,.8),fract(sd.z*31.));if(fract(sd.w*57.)>.965)vCol=vec3(.24,.22,.10)*(.5+.6*y);
    vCol=mix(vCol,vec3(.74,.78,.74)*(.62+.42*y),ln*.95);vCol*=1.-.16*(1.-inside(bp));if(hh<.002||abs(bp.x)>${f(F.L + 2.8)}||abs(bp.y)>${f(F.W + 1.35)})transformed.y=-.05;`,
           );

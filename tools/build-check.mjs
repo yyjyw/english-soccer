@@ -44,6 +44,15 @@ await p.addInitScript(() => {
   delete Window.prototype.speechSynthesis;
   delete window.speechSynthesis;
   delete window.SpeechSynthesisUtterance;
+  // Browser test double only. No physical microphone is exercised here.
+  window.LocalMic = {
+    available:()=>true, cancel(){},
+    start(id){
+      const emit=(status,text='')=>dispatchEvent(new CustomEvent('localmic',{detail:{id,status,text}}));
+      setTimeout(()=>emit('ready'),25);
+      setTimeout(()=>emit('result',SG.q[7].speak),220);
+    },
+  };
   window.said = [];
   window.AndroidTTS = {
     ready: () => true,
@@ -104,6 +113,8 @@ try {
   await tap('[data-x=q]');
   await p.evaluate(() => document.querySelector('#play')?.click());
   await p.waitForFunction(() => !document.getElementById('hud').hidden, null, { timeout: 120000 });
+  await p.selectOption('#preGrade','mid');
+  if(!await p.evaluate(()=>SG.set.age==='mid'&&SG.set.career.age==='mid'))bad.push('학년 저장 실패');
   await shot('app-lineup');
   const panels = await p.evaluate(() => {
     const btn = document.querySelector('[data-x=k]').getBoundingClientRect();
@@ -129,6 +140,9 @@ try {
   if (phase !== 'play') bad.push('킥오프 실패 '+phase);
   await p.waitForTimeout(1200);
   await shot('app-play');
+  const kits=await p.evaluate(()=>SG.st.clubs.map(x=>[x.ab,x.kit.a]));
+  console.log('유니폼',kits);
+  if(kits[1][0]!=='DUC'||kits[0][1]===kits[1][1])bad.push('유니폼 적용 실패');
   const b1 = await p.evaluate(back),
     t1 = await p.evaluate(() => document.getElementById('panel').innerText.slice(0, 40));
   await tap('[data-val=wide]');
@@ -181,6 +195,13 @@ try {
   await p.evaluate(()=>[...document.querySelectorAll('[data-o]')].find(x=>x.textContent===SG.q[1]).click());
   await p.waitForSelector('[data-x=more]',{timeout:6000});
   if(await p.evaluate(()=>SG.G.ok[0]!==1))bad.push('정답 횟수 확인 필요');
+  await tap('[data-x=echo]');
+  await shot('app-echo');
+  await tap('[data-x=mic]');
+  await p.waitForFunction(()=>SG.G.S.ball.shot?.kind==='legend',null,{timeout:7000});
+  const result=await p.evaluate(()=>[SG.q[7].skill,SG.G.S.ball.shot.chain,SG.G.ok[0]]);
+  console.log('중학년 말하기 모의 인식, 슛 단계, 실제 정답 수', result);
+  if(!result[0]||result[1]!==3||result[2]!==1)bad.push('말하기 보상 오류');
   if (!b1 || !b2 || !h2) bad.push('경기 중 뒤로 가기가 멈춤 화면을 여닫지 못함');
 } catch (e) {
   bad.push('멈춤 ' + e.message.split('\n')[0]);

@@ -2,6 +2,7 @@
    nextQuestion({level:'K'|'A2'|'B1'|'B2'|'C1', kind:'shot'|'chain2'|'chain3'|'var'|'pen'|'keeper', seen, miss, types})
    돌려주는 값은 예전과 같은 배열 [문제, 정답, 오답, 오답, 오답, 풀이, 어려움(0·1), {ko, say, pic, type, kind}]. 없으면 null.
    seen: 이미 낸 문제 글(q[0])의 Set 이나 배열, miss: {문제 글: 남은 복습 횟수}. 둘 다 없어도 된다. */
+import { gradeQuestion } from './elementary.js';
 import { questionType } from './career.js';
 import { K } from './bank-k.js';
 import { A2 } from './bank-a2.js';
@@ -76,7 +77,8 @@ const when = new Map(),
   lastType = {},
   pick = (a) => a[(Math.random() * a.length) | 0];
 let turn = 0;
-export function nextQuestion({ level = 'K', kind = 'shot', seen, miss, types } = {}) {
+export function nextQuestion({ level = 'K', kind = 'shot', seen, miss, types, age, progress } = {}) {
+  if (['low','mid','high'].includes(age)) return gradeQuestion({ age, progress, seen, miss, kind });
   const all = pool(level);
   if (!all.length) return null;
   if (!KINDS.includes(kind)) kind = 'shot';

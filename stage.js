@@ -6,6 +6,7 @@ import { drive } from './anim.js';
 import { cameraMode, createMatchFramer } from './match-camera.js';
 import { buildArena, buildCrowd, envScene } from './arena.js';
 import { CLUBS, gkKit } from './clubs.js';
+import { underRoof } from './sun.js';
 import { makePost } from './post.js';
 const { loadPeople, makePlayer } = People;
 const { sin, cos, PI, random, hypot, min, max, abs, exp, floor } = Math,
@@ -145,7 +146,7 @@ export async function createStage(cv, onProgress = () => {}) {
   R.toneMappingExposure = EXP;
   const scene = new THREE.Scene(),
     cam = new THREE.PerspectiveCamera(36, 1, 0.3, 480);
-  scene.fog = new THREE.FogExp2('#253553', 0.0068);
+  scene.fog = new THREE.FogExp2('#adcae0', 0.0054);
   await Promise.all([
     loadPeople((v) => onProgress(v * 0.3)),
     document.fonts?.load?.('700 40px "Barlow Condensed"').catch(() => {}),
@@ -172,13 +173,15 @@ export async function createStage(cv, onProgress = () => {}) {
     scene.add(l, l.target);
     return l;
   };
-  const key = DL('#fff1d8', 3.15, -24, 40, 22, TIER[tier].sh),
-    soft = [DL('#c6ddff', 1.95, 22, 22, -31), DL('#e6efff', 0.62, 22, 30, 27), DL('#ffeed8', 0.48, -22, 32, -26)];
+  const key = DL('#fff1d8', 4.25, -22, 38, -27, TIER[tier].sh),
+    soft = [DL('#c6ddff', 1.64, 22, 22, 31), DL('#e6efff', 0.48, 22, 30, -27), DL('#ffeed8', 0.55, -22, 32, 26)];
   // 강한 슛의 공이 잔디와 선수를 비추는 빛. 도중에 더하면 셰이더를 다시 만들어 멈칫하므로 처음부터 둔다
   const glow = low ? null : new THREE.PointLight('#ff9a3a', 0, 16, 1.6);
   if (glow) scene.add(glow);
-  const U = { time: { value: 0 }, joy: { value: 0.25 }, win: { value: -1 } };
+  const U = { day: { value: 1 }, time: { value: 0 }, joy: { value: 0.25 }, win: { value: -1 } };
   const AR = buildArena(scene, U, { low });
+  underRoof(AR.grass.ground.material, U.day);
+  if (AR.shell) underRoof(AR.shell.material, U.day);
   onProgress(0.42);
   await new Promise((r) => setTimeout(r));
   // 공
@@ -194,7 +197,8 @@ export async function createStage(cv, onProgress = () => {}) {
         clearcoatRoughness: 0.3,
       }),
     );
-  ball.castShadow = true;
+  underRoof(ball.material, U.day);
+  ball.castShadow = ball.receiveShadow = true;
   scene.add(ball);
   AR.ball = ball;
   // 발밑 그늘
@@ -247,7 +251,7 @@ export async function createStage(cv, onProgress = () => {}) {
         transparent: true,
         depthWrite: false,
         toneMapped: false,
-        opacity: low ? 0.27 : 0.5,
+        opacity: 0.06,
       }),
       TEAM * 6,
     );
@@ -299,6 +303,7 @@ export async function createStage(cv, onProgress = () => {}) {
       tier,
       lod: true,
     });
+    p.body.traverse(o => { if (o.isSkinnedMesh) underRoof(o.material, U.day); });
     bound(p);
     scene.add(p.root);
     const ring = new THREE.Mesh(
@@ -631,7 +636,7 @@ export async function createStage(cv, onProgress = () => {}) {
           vy: 1.5 + random() * 2.6,
           vz: (random() - 0.5) * 4.5,
           g: 11,
-          s: 0.05 + random() * 0.07,
+          s: 0.022 + random() * 0.047,
           l: 0.4 + random() * 0.35,
           spin: 14,
           c: TURF[(random() * 4) | 0],
@@ -903,7 +908,7 @@ export async function createStage(cv, onProgress = () => {}) {
         p.ry += dt * p.spin * 0.7;
         O.rotation.set(p.rx, p.ry, 0);
       } else O.quaternion.copy(cam.quaternion);
-      O.scale.set(s, p.k === 0 && p.L > 2 ? s * 1.7 : s, s);
+      O.scale.set(p.k === 0 && p.L < 2 ? s * 0.36 : s, p.k === 0 && p.L > 2 ? s * 1.7 : s, s);
       O.updateMatrix();
       PM[p.k].setMatrixAt(i, O.matrix);
     }
@@ -1237,10 +1242,10 @@ export async function createStage(cv, onProgress = () => {}) {
             ((2.4 * H) / max(1, l) / (2 * Math.tan((cam.fov * PI) / 360))) *
             (0.6 + 0.4 * R.getPixelRatio()) *
             0.5 ** TIER[tier].lod,
-          n = px > 230 ? 0 : px > 95 ? 1 : 2;
+          n = px > 190 ? 0 : px > 68 ? 1 : 2;
         c.px = px;
         // 경계에서 왔다 갔다 하지 않게 여유를 둔다
-        if (n !== c.lod && (n < c.lod ? px > [230, 95][n] * 1.1 : px < [230, 95][n - 1] * 0.9)) {
+        if (n !== c.lod && (n < c.lod ? px > [190, 68][n] * 1.1 : px < [190, 68][n - 1] * 0.9)) {
           c.lod = n;
         }
       }
@@ -1284,7 +1289,9 @@ export async function createStage(cv, onProgress = () => {}) {
     h2 = V(0, 0, 0);
   let tick = 0;
   const drawBall = (b, dt, big, hc) => {
-    bp.set(b.x, max(b.y - 0.11 * max(0, 1 - b.y), BR * big), b.z);
+    // 물리 판정의 지면 높이(0.35)와 표시 반지름의 차이를 지면에서만 보정한다.
+    const ground = 0.35, height = max(0, (1 - b.y) / (1 - ground));
+    bp.set(b.x, max(b.y - (ground - BR) * height, BR * big), b.z);
     if (hc) {
       hc.bones.hl.getWorldPosition(h1);
       hc.bones.hr.getWorldPosition(h2);
@@ -1343,9 +1350,9 @@ export async function createStage(cv, onProgress = () => {}) {
   const FT = V(0, 0, 0),
     setBlob = (i, x, z, h, s) => {
       const k = max(0, 1 - h / 1.2);
-      O.position.set(x, 0.088 + i * 0.0002, z);
+      O.position.set(x, 0.027 + i * 0.0001, z);
       O.rotation.set(0, 0, 0);
-      O.scale.set(s * (1 + h * 0.4), 1, s * (1 + h * 0.4) * (k > 0 ? 1 : 0));
+      O.scale.set(s * k, 1, s * k);
       O.updateMatrix();
       blobs.setMatrixAt(i, O.matrix);
     };
@@ -1357,7 +1364,7 @@ export async function createStage(cv, onProgress = () => {}) {
       for (const f of [c.bones.fl, c.bones.fr]) {
         if (v) {
           f.getWorldPosition(FT);
-          setBlob(n++, FT.x, FT.z, max(0, FT.y - 0.1), 0.95);
+          setBlob(n++, FT.x, FT.z, max(0, FT.y - 0.1), 0.72);
         } else setBlob(n++, 0, 0, 9, 0);
       }
       if (v) {
@@ -1661,13 +1668,22 @@ export async function createStage(cv, onProgress = () => {}) {
     clubs: KM,
     // 바뀐 것만 다시 그린다
     dress(a, b, sq, nos) {
-      const key = [a.ab, b.ab, JSON.stringify([sq, nos])].join();
-      if (key === api._k) return;
-      api._k = key;
+      const kitKey = [a.ab, b.ab, JSON.stringify([sq, nos])].join();
+      if (kitKey === api._k) return;
+      api._k = kitKey;
       KM[0] = a;
       KM[1] = b;
       // 같은 구장에서 조명과 잔디를 상대 팀에 맞춰 바꾼다. 셰이더를 다시 만들지 않는다.
       const theme = [...b.ab].reduce((h, x) => h * 31 + x.charCodeAt(0), 0);
+      // 낮에는 햇빛이 지붕 사이로 비치고 저녁에는 좌우 조명탑을 밝힌다.
+      const day = theme % 4 !== 0, sunset = theme % 4 === 2;
+      U.day.value = day ? 1 : 0;
+      scene.fog.color.set(day ? sunset ? '#eabfaa' : '#adcae0' : '#43567c');
+      scene.fog.density = day ? 0.0054 : 0.007;
+      key.color.set(sunset ? '#ffdaaa' : day ? '#fff1d8' : '#f8faff');
+      key.intensity = day ? 4.25 : 3.25;
+      soft[0].intensity = day ? 1.64 : 2.05;
+      fan.material.opacity = day ? 0.06 : 0.16;
       AR.grass.uniforms.uMow.value.set(1 / [4, 4.5, 5, 6][theme % 4], [0, 0.48, 0.26][theme % 3]);
       soft[0].color.set(['#c6ddff', '#c7edff', '#e1daff', '#d8e6ff'][theme % 4]);
       TEAMCOL[0] = a.col;

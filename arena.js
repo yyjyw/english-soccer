@@ -482,13 +482,17 @@ export function buildArena(scene, U, { low = false } = {}) {
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
+        uniforms: { day: U.day },
         vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader:
-          `varying vec3 p;float h(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5);}float n(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+          `uniform float day;varying vec3 p;float h(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5);}float n(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
     void main(){vec3 d=normalize(p);float y=max(d.y,0.);vec3 c=mix(vec3(.050,.075,.150),vec3(.008,.015,.045),smoothstep(0.,.75,y));vec2 q=d.xz/(d.y+.35);
     float cl=n(q*2.3)*.55+n(q*5.1+3.)*.3+n(q*11.)*.15;c+=vec3(.050,.062,.105)*smoothstep(.48,.85,cl)*(1.-.5*y);
     vec2 g=q*70.,i=floor(g);float s=step(.988,h(i)),r=length(fract(g)-.5);c+=s*vec3(.8,.9,1.)*smoothstep(.24,.0,r)*h(i+3.)*smoothstep(.15,.5,y)*(1.-smoothstep(.5,.75,cl));
-    float m=dot(d,normalize(vec3(-.42,.72,-.55)));c+=vec3(.95,.93,.82)*smoothstep(.99955,.99968,m)*.9+vec3(.10,.12,.17)*pow(max(m,0.),260.);gl_FragColor=vec4(c,1.);` +
+    float m=dot(d,normalize(vec3(-.42,.72,-.55)));c+=vec3(.95,.93,.82)*smoothstep(.99955,.99968,m)*.9+vec3(.10,.12,.17)*pow(max(m,0.),260.);
+    vec3 sky=mix(vec3(.74,.89,1.),vec3(.13,.36,.74),smoothstep(.08,.85,y));
+    sky=mix(sky,vec3(1.35,1.37,1.40),smoothstep(.46,.75,cl));
+    c=mix(c,sky,day);gl_FragColor=vec4(c,1.);` +
           TAIL +
           '}',
       }),

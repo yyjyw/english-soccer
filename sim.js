@@ -817,7 +817,7 @@ export function resolveAsk(S, kind, o = {}) {
     lim = [F.GW - 0.55, F.GH - 0.5];
   const v = min(
     VMAX - 0.5,
-    { ace: 32, super: 35, good: 28, weak: 15, power: 38, legend: 44 }[kind] * slow * pw * (head && !big ? 0.85 : 1),
+    { ace: 32, super: 35, good: 28, weak: 15, power: 38, legend: 44 }[kind] * (o.ultra ? 1.08 : 1) * slow * pw * (head && !big ? 0.85 : 1),
   );
   let z =
       o.z ??
@@ -859,7 +859,7 @@ export function resolveAsk(S, kind, o = {}) {
           z,
           y,
           res === 'save' ? max(v, d / 2) : v,
-          big || how === 'fk' ? sd : sd * 0.35,
+          o.ultra ? sd * 1.45 : big || how === "fk" ? sd : sd * 0.35,
           kind,
         )
       : null;

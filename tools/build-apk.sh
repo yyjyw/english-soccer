@@ -81,5 +81,9 @@ OUT="build/english-soccer-$versionName.apk"
 java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 --add-exports java.base/sun.security.x509=ALL-UNNAMED --add-exports java.base/sun.security.pkcs=ALL-UNNAMED \
   -cp "$CACHE/apksig.jar" tools/apk/Pack.java "$W/base.apk" "$W/dex/classes.dex" build/android-web "$OUT" "$KEY" "$PASS"
 "$AAPT2" dump badging "$OUT" | grep -E "^package|^application-label:|^sdkVersion|^targetSdk|permission" || true
-if "$AAPT2" dump permissions "$OUT" | grep -q "android.permission"; then echo "문제: 권한이 들어 있습니다" >&2 && exit 1; fi
+permissions=$("$AAPT2" dump permissions "$OUT" | grep -oE 'android\.permission\.[A-Za-z0-9_]+' || true)
+if [ "$permissions" != android.permission.RECORD_AUDIO ]; then
+  echo "문제: 선택적 말하기용 마이크 외에 다른 권한이 있거나 마이크 권한이 없습니다" >&2
+  exit 1
+fi
 ls -la "$OUT"
