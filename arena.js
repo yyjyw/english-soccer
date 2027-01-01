@@ -1,4 +1,4 @@
-// 야간 국제 경기장: 3층 관중석과 관중, 지붕과 조명, 전광판, 광고판, 골대. 잔디는 grass.js
+// 국제 경기장: 3층 관중석과 관중, 지붕과 조명, 전광판, 광고판, 골대. 잔디는 grass.js
 import * as THREE from 'three';
 import { F } from './sim.js';
 import { makePlayer } from './people.js';
@@ -825,6 +825,22 @@ export function buildArena(scene, U, { low = false } = {}) {
         p.box(x, 0.24, ZB - 0.6, 0.12, 0.42, 0.12, '#3a4452');
       }
     }
+    // 골대 양옆과 터치라인의 방송 카메라. 기존 벤치와 한 번에 그린다.
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 0, 1]) {
+        const x = end ? end * (F.L + 3.95) : side * 25,
+          z = end ? side * 7.1 : -(F.W + 2.8),
+          yaw = Math.atan2(-x, -z), lens = '#162743';
+        for (let leg = 0; leg < 3; leg++) {
+          const a = leg * PI * 2 / 3;
+          p.bar(V(x + sin(a) * .56, .02, z + cos(a) * .56), V(x, 1.48, z), .038, '#3e454e');
+        }
+        p.box(x, 1.68, z, .48, .44, .78, '#343942', yaw);
+        p.box(x + sin(yaw)*.45, 1.68, z + cos(yaw)*.45, .38, .35, .17, '#121a24', yaw);
+        p.box(x + sin(yaw)*.55, 1.68, z + cos(yaw)*.55, .28, .26, .04, lens, yaw);
+        p.box(x, 1.94, z, .16, .09, .13, '#ef3c2a', yaw);
+      }
+    }
     // 통로: 벽에 난 큰 문과 앞으로 뻗은 아치
     const Z0 = -(F.W + T1.o);
     p.box(0, 1.75, Z0 - 1.4, 7.2, 3.6, 3.0, '#141b28');
@@ -1267,6 +1283,18 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     R.clear();
   }
   R.autoClear = false;
+  // 선수의 피부, 머리, 셔츠가 같은 메시다. 조각 번호로 셔츠만 마스크에 찍어
+  // 얼굴과 팔에는 팀 색이 칠해지지 않게 한다. 녹색 채널은 노출된 피부다.
+  const fabric = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  fabric.onBeforeCompile = (s) => {
+    s.vertexShader = 'attribute vec4 aux; varying vec2 shirtSkin;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float part=floor(aux.x*15.9375+.5);
+        shirtSkin=vec2(1.-step(.5,abs(part-3.)),1.-step(.5,part));`);
+    s.fragmentShader = 'varying vec2 shirtSkin;\n' +
+      s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb=vec3(shirtSkin,0.);');
+  };
+  wh.color.setRGB(1, 0, 0);
   const K = {
     a: '#f4f4f4',
     b: '#dcdcdc',
@@ -1280,6 +1308,8 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
   };
   const shoot = (i, j, m) => {
     const t = m ? B : A;
+    // 80장을 채울 때마다 전체 밉맵을 만들지 않고 마지막 장에서 한 번만 만든다.
+    t.texture.generateMipmaps = i === ids.length - 1 && j === POSE.length - 1;
     t.viewport.set(i * CW, j * CH, CW, CH);
     t.scissor.set(i * CW, j * CH, CW, CH);
     t.scissorTest = true;
@@ -1321,7 +1351,7 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
       p = makePlayer(id, { kit: K, no: '', low: true });
       const list = POSE.map(([c, t]) => [c, t]);
       s.add(p.root);
-      p.root.rotation.y = ((i % 3) - 1) * 0.35;
+      p.root.rotation.y = ((i % 5) - 2) * 0.24;
       const ms = [];
       p.body.traverse((o) => {
         if (o.isMesh) ms.push([o, o.material]);
@@ -1335,7 +1365,7 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
         p.update(0.05, 0);
         p.update(0.05, 0);
         for (const m of [0, 1]) {
-          for (const [o, mt] of ms) o.material = m ? (o === p.mKit ? wh : bk) : mt;
+          for (const [o, mt] of ms) o.material = m ? (o === p.mKit ? fabric : bk) : mt;
           shoot(i, j, m);
         }
         for (const [o, mt] of ms) o.material = mt;
@@ -1363,6 +1393,9 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     t.scissorTest = false;
   }
   R.setRenderTarget(null);
+  fabric.dispose();
+  wh.dispose();
+  bk.dispose();
   R.setClearColor(cc, ca);
   R.toneMapping = tm;
   R.autoClear = ac;
@@ -1372,7 +1405,7 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     kind = [];
   const put = (x, y, z, dim, kd) => {
     pos.push(x, y, z);
-    inf.push(((random() * 10) | 0) + kd * 10, random(), dim * (0.8 + random() * 0.3), 0.95 + random() * 0.14);
+    inf.push(((random() * 10) | 0) + kd * 10, random(), dim * (0.8 + random() * 0.3), 0.89 + random() * 0.20);
     kind.push(kd);
   };
   const GAP = low ? 0.98 : 0.68;
@@ -1400,6 +1433,10 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     const [x, z] = spot(((i + 0.3) / 26) * LEN, T1.o - 0.7);
     if (z > 0 || abs(x) > 19) put(x, 0, z, 0.62, 3);
   }
+  // 벤치에 앉은 교체 선수. 광고판 뒤에는 상체만 보여 기존 관중 그림을 그대로 쓴다.
+  for (const side of [-1, 1])
+    for (let i = 0; i < 9; i++) if (i !== 3 && i !== 7)
+      put(side * 12.5 - 3.6 + i * .9, .43, -(F.W + 4.32), .77, side < 0 ? 4 : 5);
   const n = kind.length,
     tint = new Float32Array(n * 3).fill(1),
     g = new THREE.InstancedBufferGeometry();
@@ -1425,14 +1462,19 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     alphaToCoverage: !low,
     vertexShader: `attribute vec3 ip,tint;attribute vec4 inf;uniform float time,joy,win,phone,wave;varying vec2 u;varying vec3 t;varying float s,fl,ph_,dd;float h(float x){return fract(sin(x*91.7)*4375.5);}
   void main(){float ph=inf.y,kd=floor(inf.x/10.+.01),lose=win<0.||kd>1.5||abs(kd-win)<.5?0.:1.,on=step(ph,joy*1.15-.12)*(1.-lose);if(kd>1.5&&win>=0.)on*=step(ph,.6);
-  float wv=0.;if(wave>.01){float a=atan(ip.z,ip.x)-time*1.15;wv=smoothstep(.90,1.,cos(a))*wave;on=max(on,step(.25,wv));}if(kd>2.5)on=0.;
-  float sp=.55+ph*.5;float k=floor(time*(1.6+ph*1.2)+ph*17.);float fr;if(on>.5)fr=4.+step(.5,fract(time*sp*2.2+ph*7.));else{float q=h(ph+floor(time*.22+ph*5.));fr=lose>.5&&h(ph*13.)<.5?7.:q<.55?step(.5,h(ph*3.)):q<.9&&lose<.5?2.+mod(k,2.):(q<.95?6.:1.);if(kd>2.5)fr=0.;}
-  vec3 p=ip;vec3 f=vec3(cameraPosition.x-p.x,0.,cameraPosition.z-p.z);float cd=length(f);f/=cd;vec3 r=vec3(f.z,0.,-f.x);float hop=on*abs(sin(time*sp*6.9+ph*22.))*.30+wv*.18;float z=cd<4.5?0.:1.;
-  p+=r*position.x*1.74*inf.w*z;p.x+=sin(time*(.8+ph)+ph*40.)*.03*position.y;p.y+=position.y*2.32*inf.w*z+hop-(kd>2.5?-.02:.34);dd=cd;
-  u=(vec2(inf.x-kd*10.,fr)+vec2(position.x+.5,position.y))*vec2(${CW / W},${CH / H});t=tint;s=inf.z;
+  float wv=0.;if(wave>.01){float a=atan(ip.z,ip.x)-time*1.15;wv=smoothstep(.90,1.,cos(a))*wave;on=max(on,step(.25,wv));}if(kd>2.5){on=0.;wv=0.;}
+  float sp=.55+ph*.5;float k=floor(time*(1.6+ph*1.2)+ph*17.);float fr;if(on>.5)fr=4.+step(.5,fract(time*sp*2.2+ph*7.));else{float q=h(ph+floor(time*.22+ph*5.));fr=lose>.5&&h(ph*13.)<.5?7.:q<.55?step(.5,h(ph*3.)):q<.9&&lose<.5?2.+mod(k,2.):(q<.95?6.:1.);if(kd>2.5)fr=step(.5,ph);}
+  vec3 p=ip;vec3 f=vec3(cameraPosition.x-p.x,0.,cameraPosition.z-p.z);float cd=length(f);f/=max(cd,.001);vec3 r=vec3(f.z,0.,-f.x);float hop=on*abs(sin(time*sp*6.9+ph*22.))*.30+wv*.18;float z=cd<4.5?0.:1.;
+  float side=step(.5,fract(ph*143.))*2.-1.,width=.91+.20*fract(ph*67.);
+  float sway=sin(time*(.8+ph)+ph*40.)*(.035+.085*on);
+  p+=r*(position.x*1.74*inf.w*width*z + (sway+side*.047)*position.y);
+  float seated=kd<2.5 ? step(ph,.28)*(1.-on) : 0.;
+  p.y+=position.y*2.32*inf.w*z+hop-(kd>2.5&&kd<3.5?-.02:.34)-seated*.28;dd=cd;
+  u=(vec2(inf.x-kd*10.,fr)+vec2(position.x*side+.5,position.y))*vec2(${CW / W},${CH / H});t=tint;s=inf.z;
   fl=step(.9994,h(ph*7.+floor(time*9.)*.137))*step(.55,ph)*step(.98-joy*.1,h(ph*31.))*step(kd,2.5);ph_=step(h(ph*57.),phone*.55)*(1.-on)*step(kd,2.5)*(.6+.4*sin(time*1.7+ph*30.));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader: `uniform sampler2D a,b;varying vec2 u;varying vec3 t;varying float s,fl,ph_,dd;${HZ}
-  void main(){vec4 c=texture2D(a,u);float al=clamp((c.a-.5)/max(fwidth(c.a),.0001)+.5,0.,1.);if(al<.3)discard;c.rgb/=max(c.a,.05);float k=texture2D(b,u).r/max(c.a,.05);c.rgb*=mix(vec3(1.),t,clamp(k,0.,1.));vec2 l=fract(u*vec2(${W / CW},${H / CH}));
+  void main(){vec4 c=texture2D(a,u);float al=clamp((c.a-.5)/max(fwidth(c.a),.0001)+.5,0.,1.);if(al<.3)discard;c.rgb/=max(c.a,.05);vec2 mask=clamp(texture2D(b,u).rg/max(c.a,.05),0.,1.);
+  c.rgb*=mix(vec3(1.),t,mask.x)*(1.+mask.y*.32);vec2 l=fract(u*vec2(${W / CW},${H / CH}));
   c.rgb*=s*mix(.34,1.08,smoothstep(.12,.62,l.y));c.rgb=haze(c.rgb,dd);c.rgb+=fl*vec3(3.5)*smoothstep(.2,.0,length(l-vec2(.5,.62)));vec2 q=(l-vec2(.60,.60))*vec2(1.,1.33);c.rgb+=ph_*vec3(1.9,2.1,2.5)*smoothstep(.055,.02,length(q)/(1.+dd*.018));gl_FragColor=vec4(c.rgb,al);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -1539,8 +1581,9 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
     paint(c0, c1) {
       KC = [C(c0), C(c1)];
       for (let i = 0; i < n; i++) {
-        const c = kind[i] === 3 ? VEST : kind[i] === 2 ? NEU[(random() * NEU.length) | 0] : random() < 0.2 ? NEU[0] : KC[kind[i]],
-          k = 0.8 + random() * 0.3;
+        const c = kind[i] === 3 ? VEST : kind[i] > 3 ? KC[kind[i] - 4] :
+          kind[i] === 2 ? NEU[(random() * NEU.length) | 0] : random() < 0.18 ? NEU[0] : KC[kind[i]],
+          k = 0.65 + random() * 0.52;
         ta.setXYZ(i, c.r * k, c.g * k, c.b * k);
       }
       ta.needsUpdate = true;

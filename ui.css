@@ -2966,3 +2966,21 @@ body.touch .keys {
   #panel .sheetTitle:has(#preGrade) {grid-template-columns:1fr 1fr auto}
   #panel .sheetTitle select {min-width:0;font-size:13px}
 }
+
+/* Keep the middle of the approach to goal free of touch controls. */
+.choice4:has([data-choice=camera]) {grid-template-columns:repeat(4,minmax(0,1fr))}
+#lens {position:absolute;top:calc(8px + var(--t));right:calc(76px + var(--r));min-height:46px;
+  min-width:72px;padding:0 10px;display:flex;align-items:center;justify-content:center;
+  gap:6px;background:#061325bc;border:1px solid #ffffff42;color:white;font-weight:600;font-size:14px}
+#lens[hidden],.quiet #lens,.wide #lens {display:none}
+#lens[data-mode=drive] {color:#9fffe3;border-color:#9fffe388}
+#hud.solo #map {width:clamp(108px,15vw,180px);border-radius:6px}
+#hud.drive.solo #map {left:calc(var(--l) + 55px);bottom:auto;top:calc(23vh + var(--t));width:clamp(78px,25vh,105px);opacity:.85}
+#hud.solo .bt {--u:clamp(57px,16vh,78px)}
+#hud.solo .bt button:not(.dn):not(.hot) {border-width:1px;background:linear-gradient(145deg,#102b4399,#051128ba);text-shadow:0 1px 3px #061834}
+#hud.solo .bt button[data-b=a]:not(.dn):not(.hot) {background:linear-gradient(145deg,#203876a1,#172367dd);border:2px solid #e9eeffed}
+#hud.solo .joy:not(.dn)>i {opacity:.72}
+@media(orientation:portrait){
+  .choice4:has([data-choice=camera]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #lens {top:calc(64px + var(--t))}
+}

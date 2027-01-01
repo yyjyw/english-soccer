@@ -349,6 +349,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     lF = [0, 0], // 앞뒤·옆 기울기, 낮춤
     lS = [0, 0],
     cr = [0, 0],
+    bank = [0, 0], // 방향 전환을 이끄는 상체의 회전
     hy = [0, 0],
     lkx = [0, 0],
     lky = [0, 0],
@@ -539,7 +540,9 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
       add(CL.backrun, loco.bk * r);
     } else for (let i = 0; i < 4; i++) if (wf[i]) add(FWD[i], wf[i] * r);
     if (loco.wsd > 0) add(CL.side, loco.wsd, loco.sd < 0);
-    return fr(ph - (k ? 0.5 : 0) - st + 0.012) < ln + 0.03;
+    // 빠르게 뛸 때에는 뒤꿈치가 닿기 전과 발끝이 차고 나간 뒤를 지지기로 보지 않는다.
+    const speed = ss(1.4, 5, loco.s);
+    return fr(ph - (k ? 0.5 : 0) - st + 0.012 - 0.027 * speed) < ln + 0.03 - 0.054 * speed;
   }
   // 동작 자세(+겹치기)
   function target(out, dT) {
@@ -690,7 +693,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     if (first || jump > 1.6 + 16 * dt) {
       yd[0] = f;
       yd[1] = 0;
-      for (const s of [vx, vz, lF, lS, cr, hy, lkx, lky, drop]) s[0] = s[1] = 0;
+      for (const s of [vx, vz, lF, lS, cr, bank, hy, lkx, lky, drop, sg, sdW, gkw]) s[0] = s[1] = 0;
       off.fill(0);
       ofv.fill(0);
       oh.fill(0);
@@ -724,10 +727,11 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
       vx[1] = vz[1] = 0;
       if (first) fo[0] = fo[1] = 0;
     } else {
-      fo[0] -= x - px;
-      fo[1] -= z - pz;
+      // 한 프레임의 이동량을 각 물리 스텝에 나눠 넣는다. 한꺼번에 빼면
+      // 곧게 달릴 때도 화면 속 몸이 한 프레임 가까이 앞서간다.
       const n = max(1, Math.ceil(dt * 239)),
         h = dt / n,
+        stepX = (x - px) / n, stepZ = (z - pz) / n,
         AM = 26 + 30 * ss(0.3, 0.75, hypot(fo[0], fo[1])),
         wv = hypot(wx, wz) * S,
         CM = wv < 0.05 ? 0 : 0.9 * ss(0, 1.5, wv) + 0.3 * wv; // 자리 차이를 메우는 빠르기. 점이 멈췄으면 되돌아가지 않고 선다
@@ -743,8 +747,8 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
         }
         vx[0] += (ax * h) / S;
         vz[0] += (az * h) / S;
-        fo[0] += vx[0] * S * h;
-        fo[1] += vz[0] * S * h;
+        fo[0] += vx[0] * S * h - stepX;
+        fo[1] += vz[0] * S * h - stepZ;
         const e = exp(-h * 25);
         vx[1] = vx[1] * e + (ax / S) * (1 - e);
         vz[1] = vz[1] * e + (az / S) * (1 - e);
@@ -870,6 +874,10 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     spring(lF, free * cl(af * 0.016, -0.2, 0.17), 0.08, dt);
     spring(lS, free * cl(as * 0.024, -0.42, 0.42), 0.08, dt);
     spring(cr, free * min(0.1, hypot(af, as) * 0.0045), 0.08, dt);
+    // 방향을 바꿀 때 어깨가 골반보다 조금 먼저 돌고 바깥팔을 벌려 균형을 잡는다.
+    // 전력 질주나 급정거 때도 원래의 모션캡처 팔 흔들기는 남긴다.
+    const steering = !spin && !gk && !act && !back ? ss(1.3, 4, s) : 0;
+    spring(bank, steering * cl(yd[1] * 0.075 + as * 0.01, -0.32, 0.32), 0.048, dt);
     // ── 발 목표 ──
     const moved = tilt && (abs(tilt.rotation.x) > 0.02 || abs(tilt.rotation.z) > 0.02 || abs(tilt.position.y) > 0.02),
       ik = api.lock && api.lod < 2 && !moved,
@@ -916,14 +924,17 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
         }
       };
       const tv = (i) => cl((T[i] - F.pt[i]) / dt, -14, 14);
+      // 속도에 따라 착지 때 흡수할 수평 운동량과 잠금 시간을 조절한다.
+      const grip = !act && !still ? ss(0.5,2.5,loco.s) : 0;
       if (c && !F.on && yr < 6.5) {
         F.on = true;
         F.st = -1;
         // 디딜 자리: 지금 속도로 조금 더 간 자리
-        F.x = F.p[0] + (T[0] - F.p[0]) * 0.6;
-        F.z = F.p[2] + (T[2] - F.p[2]) * 0.6;
+        F.x = F.p[0] + (T[0] - F.p[0]) * (0.6 - grip * 0.35);
+        F.z = F.p[2] + (T[2] - F.p[2]) * (0.6 - grip * 0.35);
         F.a = T[3];
         sw(F.x, TY * S, F.z, F.a, 0, 0, 0, 0);
+        for (let axis = 0; axis < 3; axis++) F.v[axis] *= 1 - 0.85 * grip;
       } else if ((!c || yr >= 7.5) && F.on) {
         F.on = false;
         F.st = -1;
@@ -974,7 +985,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
         gz = F.z;
         ga = F.a;
       }
-      decay(F.o, F.v, F.on ? 0.045 : 0.06, dt);
+      decay(F.o, F.v, F.on ? 0.045 - 0.026 * grip : 0.06, dt);
       const n0 = gx + F.o[0],
         n1 = max(gy + F.o[1], (act && FREE[act.n] > act.t ? 0.03 : TY - 0.012) * S),
         n2 = gz + F.o[2],
@@ -1132,6 +1143,17 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     api.h[0] = HX - H0[0];
     api.h[1] = HY - H0[1];
     api.h[2] = HZ - H0[2];
+    if (abs(bank[0]) > 0.001) {
+      const twist = bank[0];
+      for (let j = 1; j <= 3; j++) {
+        ex(q0,0,twist/3,0);
+        mul(out,q0,0,out,j*4,j*4);
+      }
+      // 캐릭터 기준 +X는 왼쪽이다. 좌회전에서 오른팔이 몸 밖으로 벌어진다.
+      const arm = twist>0 ? BI.ArmR : BI.ArmL;
+      ex(q0,0,0,-twist*0.65);
+      mul(out,q0,0,out,arm*4,arm*4);
+    }
     // ── 고개는 공을 따라간다 ──
     {
       let ty = 0,

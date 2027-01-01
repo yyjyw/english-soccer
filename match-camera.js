@@ -1,9 +1,11 @@
 // 중계 카메라의 투영 계산. 경기 좌표를 읽기만 하며, WebGL 없이도 각 기기 비율을 검사할 수 있다.
+import {driveFrame} from './broadcast.js';
 import { F, N } from './sim.js';
 const { abs, cos, sin, tan, atan, PI, hypot, min, max } = Math;
 const clamp = (v, lo, hi) => max(lo, min(hi, v));
 const SHOTS = {
   // [거리, 내려다보는 각도, 세로 화각, 추적 감쇠 시간]
+  drive: [12, 20, 42, 0.18],
   wide: [37, 36, 31, 0.38],
   auto: [27.5, 24, 27, 0.30],
   action: [22, 18, 26, 0.24],
@@ -35,6 +37,7 @@ function receiver(state, ball) {
 export function createMatchFramer() {
   const out = {}, focus = [];
   return (mode, aspect, S, b, speed, zoom = 1) => {
+    if(mode==='drive')return driveFrame(out,aspect,b,speed,S?.flip||1);
     const [distance, elev, angle, lag] = SHOTS[cameraMode(mode)],
       portrait = aspect < 1,
       wide = mode === 'wide', close = mode === 'action',

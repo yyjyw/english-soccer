@@ -4,6 +4,7 @@ import {allStages,current,makeClub,matchSetup,finishMatch,learn,migrateSave,appl
 import {startLesson,demoInput,LESSON,createTracker,bonusText} from './lessons.js';
 import {MEMBERS,teamNames,CAP_SLOT,starters,bench,substitute} from './squad.js';
 import {drawCrest} from './clubs.js';
+import {frameDelta,relativeStick} from './broadcast.js';
 import {canSpeak,listen,cancelListening} from './speech.js';
 import {updateCall,consumeCall} from './runs.js';
 import {narrate,stopVoice} from './voice.js';
@@ -135,7 +136,7 @@ const isPk = () => set.mode === 'pk' || set.mode === 'pk1',
   solo = () => ['league', 'cup', 'pk1'].includes(set.mode),
   LEN = { t1: 60, t2: 90, t3: 150 },
   EASY = 3;
-const cameraChoices=[['auto','자동','공을 따라 확대'],['wide','넓게','패스할 곳 찾기'],['action','가까이','선수와 공 중심']];
+const cameraChoices=[['auto','자동','공을 따라 확대'],['wide','넓게','패스할 곳 찾기'],['action','가까이','선수와 공 중심'],['drive','돌파','공격 방향을 정면으로']];
 const tacticChoices=[['balanced','균형','공격과 수비를 고르게'],['press','압박','높이 올라가 공 빼앗기'],['counter','역습','수비 후 빠르게 전진']];
 const allowed=(choices,k)=>choices.some(([v])=>v===k);
 if(!allowed(cameraChoices,set.camera))set.camera='auto';
@@ -149,7 +150,7 @@ $('panel').addEventListener('click',e=>{
   const btn=e.target.closest('[data-choice]');
   if(!btn||!G)return;
   const {choice,val}=btn.dataset;
-  if(choice==='camera')st.setCamera(val);
+  if(choice==='camera')changeLens(val);
   else if(choice==='tactic')SIM.setTactic(G.S,val);
   else return;
   set[choice]=val;
@@ -158,6 +159,25 @@ $('panel').addEventListener('click',e=>{
   SFX.tap();
 });
 
+// Keep the pause sheet, in-game switch and settings in sync across matches.
+let sideLens=set.camera==='drive'?'auto':set.camera;
+function changeLens(mode){
+  if(mode!=='drive')sideLens=mode;
+  set.camera=mode;
+  st.setCamera(mode);
+  const radio=$('camera-'+mode);
+  if(radio)radio.checked=true;
+  if(G?.S?.phase==='play'&&!G.S.ball.shot&&!st.cine?.on){
+    st.CAM.match(G.S.ball.x,G.S.ball.z);
+    st.CAM.cut();
+  }
+  keep();
+}
+$('lens').onclick=()=>{
+  if(!G||paused||rp||busy||G.S.phase!=='play')return;
+  changeLens(set.camera==='drive'?sideLens:'drive');
+  SFX.tap();
+};
 function drawMenu() {
   seg('s-camera','camera',cameraChoices);
   seg('s-tactic','tactic',tacticChoices);
@@ -1378,6 +1398,10 @@ const read = () => {
       x = joy[i].x;
       z = joy[i].z;
     }
+    if(set.camera==='drive' && mode==='match' && ['play','kick'].includes(G?.S?.phase)){
+      const axes=st.cam.matrixWorld.elements;
+      [x,z]=relativeStick(x,z,axes[0],axes[2]);
+    }
     const n = performance.now();
     if (edge[i].b) {
       if (o != null && ((o / N) | 0) === i) press[i] = n;
@@ -1716,28 +1740,35 @@ function overlay(S) {
     }
   }
   if (++mn % 3) return;
+  if(set.camera==='drive'){
+    const flip=dir(S,0);
+    $('map').style.transform='translateX(-50%) rotate('+(-90*flip)+'deg)';
+  }else if($('map').style.transform)$('map').style.transform='';
   const w = 296,
     h = 176,
     X = (x) => w / 2 + (x * (w / 2 - 14)) / F.L,
     Z = (z) => h / 2 + (z * (h / 2 - 14)) / F.W;
   mc.clearRect(0, 0, w, h);
-  mc.fillStyle = '#0b1020b8';
+  mc.fillStyle = '#0715248a';
   mc.fillRect(0, 0, w, h);
   mc.strokeStyle = '#ffffff66';
   mc.lineWidth = 2;
   mc.strokeRect(14, 14, w - 28, h - 28);
   mc.beginPath();
+  mc.arc(w/2,h/2,21,0,Math.PI*2);
   mc.moveTo(w / 2, 14);
   mc.lineTo(w / 2, h - 14);
   mc.stroke();
   for (const s of [-1, 1]) {
     mc.fillStyle = '#fff';
+    mc.strokeRect(X(s*F.L),Z(-17),-s*40,Z(17)-Z(-17));
     mc.fillRect(X(s * F.L) - (s < 0 ? 8 : 0), Z(-F.GW), 8, Z(F.GW) - Z(-F.GW));
   }
   for (const p of S.P) {
     if (p.off) continue;
     mc.beginPath();
-    mc.arc(X(p.x), Z(p.z), human(p.t) && p.i === S.ctrl[p.t] ? 12 : 9, 0, 7);
+    mc.arc(X(p.x), Z(p.z), human(p.t) && p.i === S.ctrl[p.t] ? 10 : 7, 0, 7);
+    mc.strokeStyle="#0a1429";mc.lineWidth=2;mc.stroke();
     mc.fillStyle = TEAMCOL[p.t];
     mc.fill();
     if (human(p.t) && p.i === S.ctrl[p.t]) {
@@ -1971,13 +2002,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   // 경기 중에 뜬 문제 창 뒤는 계속 부드럽게 움직인다. 큰 창(하프타임, 결과)일 때만 덜 그린다
   const rest = finger && !$('panel').hidden && (mode !== 'match' || paused || $('panel').classList.contains('full'));
-  if (now - lastT < (rest ? 30 : 10)) return;
-  let raw = Math.min(0.05, (now - lastT) / 1000 || 0);
+  const raw = frameDelta(now-lastT,rest);
+  if(!raw)return;
   if (!rest) st?.pace((now - lastT) / 1000);
   lastT = now;
   if (!st) return;
-  // 화면 주기의 자잘한 흔들림을 없앤다
-  for (const h of [60, 90, 120]) if (Math.abs(raw - 1 / h) < 0.0016) raw = 1 / h;
   tick(raw);
 }
 // alpha: 마지막 두 계산 사이 어디를 그릴지
@@ -2040,7 +2069,6 @@ function tick(raw) {
     if (G.wide && !cine) wideOff();
     if ($('zone').hidden) $('hud').classList.toggle('quiet', !$('panel').hidden || S.phase === 'goal' || cine);
     label();
-    overlay(S);
     G.drill?.tick(dt);
     camera(S, dt);
     if (S.phase === 'ask' && !busy) shotTime();
@@ -2059,6 +2087,17 @@ function tick(raw) {
   } else if (mode === 'pk' && G) pkSync(dt);
   else if (mode === 'menu') heroSync(dt);
   st.render(raw);
+  const lens=$('lens'), driveMode=set.camera==='drive';
+  const hideLens=mode!=='match'||!G?.ai||paused||!!rp||busy||G.kind==='drill'||!!G.practice||
+    G.S.phase!=='play'||!!G.S.ball.shot||!!st.cine?.on||!!G.S.sp;
+  if(lens.hidden!==hideLens)lens.hidden=hideLens;
+  if(!hideLens&&lens.dataset.mode!==set.camera){
+    lens.dataset.mode=set.camera;
+    lens.lastElementChild.textContent=driveMode?'중계':'돌파';
+    lens.setAttribute('aria-label',driveMode?'중계 시점으로 돌아가기':'돌파 시점으로 전환');
+  }
+  $('hud').classList.toggle('drive',driveMode);
+  if(mode==='match'&&G&&!paused&&!rp&&!G.practice)overlay(G.S);
   if (snapS) place();
 }
 const wideOff = () => {
@@ -2238,7 +2277,7 @@ function camera(S, dt) {
     return;
   }
   const zq = Math.min(1, Math.max(0, (Math.abs(b.x) - F.L * 0.24) / (F.L * 0.43)));
-  st.CAM.match(b.x + Math.max(-4, Math.min(4, (b.vx || 0) * 0.28)), b.z, 1 - (G.ai ? 0.17 : 0.07) * zq);
+  st.CAM.match(b.x, b.z, 1 - (G.ai ? 0.17 : 0.07) * zq);
 }
 const pick2 = (k) => ['cheer', 'dance', 'magic', 'spin'][k % 4];
 async function shotTime() {
@@ -2355,6 +2394,7 @@ function chaosTime() {
 }
 /* 경기 준비 */
 function hud() {
+  $('lens').hidden=true;
   $('ta').dataset.ab=CLUBS.home.ab;
   $('tb').dataset.ab=rival().ab;
   $('ta').textContent = G.name[0];
@@ -2530,6 +2570,7 @@ async function startMatch(duel = null) {
 function begin() {
   contacts.clear();
   st.setCamera(set.camera);
+  if(set.camera!=='drive')sideLens=set.camera;
   $('big').classList.remove('on');
   slow = 1;
   acc = 0;
@@ -3121,9 +3162,10 @@ function practiceTick(dt) {
   const g = G, S = g.S, a = g.practice, r = a.run;
   if (a.pending) return;
   acc += dt;
-  let controls = read()[0];
+  let controls = acc>=1/60?read()[0]:{};
   while (acc >= 1/60) {
     acc -= 1/60;
+    st.snap(S);
     if (S.phase === 'ask' && !a.demo) { practiceShot(g); break; }
     const input = a.demo ? demoInput(S,r) : controls;
     if (S.phase === 'ask') resolveAsk(S,'good');
@@ -3137,7 +3179,7 @@ function practiceTick(dt) {
     }
     if (result.state === 'done') { practiceEnd(g); break; }
   }
-  st.sync(S,dt);
+  st.sync(S,dt,Math.min(1,acc*60));
   st.CAM.match(S.ball.x,S.ball.z);
   label();
   overlay(S);

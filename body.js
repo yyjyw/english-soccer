@@ -217,6 +217,24 @@ export function kitCanvas(K, no, name, gk, S = 1024) {
     }
     g.stroke();
     g.globalAlpha = 1;
+    // 래글런 절개선 아래 통기 패널과 이중 박음질. 밉맵을 만들 때 한 번만 그린다.
+    for (const side of [1, -1]) {
+      g.save();
+      if (side < 0) { g.translate(w, 0); g.scale(-1, 1); }
+      const seam = [[-8, 86], [46, 145], [58, 232], [43, h * .65], [49, h + 8]];
+      g.beginPath();
+      for (const [x, y] of seam) g.lineTo(x, y);
+      g.lineTo(-8, h + 8);
+      const d = g.createLinearGradient(0,0,58,0);
+      d.addColorStop(0,'rgba(0,0,0,.26)');
+      d.addColorStop(1,'rgba(0,0,0,.075)');
+      g.fillStyle = d;
+      g.fill();
+      stitch(seam);
+      stitch(seam.map(([x,y])=>[x+4,y]),'rgba(255,255,255,.18)');
+      stitch([[44,144],[97,59],[w*.40,4]]);
+      g.restore();
+    }
     // 옆선, 밑단과 박음질
     for (const s of [0, 1]) {
       g.fillStyle = K.t;
@@ -287,7 +305,8 @@ export function kitCanvas(K, no, name, gk, S = 1024) {
     if (P === 'hoops') for (let i = 0; i < 3; i++) R(-9, 18 + i * 66, w + 18, 34, K.b);
     R(-9, h - 30, w + 18, 40, K.t);
     R(-9, h - 37, w + 18, 4, K.num);
-    if(K.captain) R(-9,h-84,w+18,38,'#ffcf23');
+    // 양쪽 소매가 텍스처를 공유한다. 주장 완장은 셰이더에서 왼팔에만 입힌다.
+    R(-9, h - 8, w + 18, 5, 'rgba(0,0,0,.18)');
     stitch([
       [-9, h - 26],
       [w + 9, h - 26],
@@ -303,6 +322,12 @@ export function kitCanvas(K, no, name, gk, S = 1024) {
     g.lineTo(w * 0.555 + 24, h + 9);
     g.lineTo(w * 0.555 - 24, h + 9);
     g.fill();
+    stitch([[w*.53-16,0],[w*.555-27,h]]);
+    stitch([[w*.53+16,0],[w*.555+27,h]]);
+    const shadow = g.createLinearGradient(0,0,0,108);
+    shadow.addColorStop(0,'rgba(0,0,0,.40)');
+    shadow.addColorStop(1,'rgba(0,0,0,0)');
+    R(-9,-9,w+18,118,shadow);
     R(-9, h - 13, w + 18, 22, sh(K.s, 0.84));
     stitch([
       [-9, h - 15],
@@ -364,7 +389,7 @@ function decal(K, no, name, t) {
     g.restore();
   };
   g.letterSpacing = '3px';
-  w(nm, 256, 42, 66, K.num, 0, 490);
+  w(nm, 256, 42, 66, K.num, 5, 490);
   g.letterSpacing = '0px';
   w(String(no), 256, 240, 322, K.num, 20, 440);
   // 아래 줄: 앞가슴 번호(왼쪽), 반바지 번호(오른쪽)
@@ -382,11 +407,11 @@ function decal(K, no, name, t) {
 // ── 재질 ─────────────────────────────
 // 온몸을 재질 하나로 그린다. 조각 번호: 0 살갗 1 눈 2 입속 3 셔츠 4 반바지 5 양말 6 축구화 7 장갑 8 머리 9 눈썹 10 속눈썹
 const VP = `
-attribute vec4 aux;uniform float uW,uT;uniform vec3 uSway;varying vec2 vU;varying vec3 vR;varying float vA,vS,vC;flat varying int vK;
+attribute vec4 aux;uniform float uW,uT;uniform vec3 uSway;varying vec2 vU;varying float vA,vS,vC;flat varying int vK;
 `;
 const VB = `
 #include <begin_vertex>
-vU=uv;vA=aux.z;vC=aux.w;vS=step(0.,position.x);vK=int(aux.x*15.9375+.5);vR=position;
+vU=uv;vA=aux.z;vC=aux.w;vS=step(0.,position.x);vK=int(aux.x*15.9375+.5);
 if(aux.y>0.){
  if(vK==8){transformed+=uSway*aux.y*aux.y;}
  else{float f=aux.y*uW,a=atan(position.x,position.z);
@@ -394,9 +419,9 @@ if(aux.y>0.){
   transformed+=objectNormal*(w*.011+.005)*f;transformed.z-=f*.012*(vK==3?1.:.5);}
 }`;
 const FP = `
-varying vec2 vU;varying vec3 vR;varying float vA,vS,vC;flat varying int vK;
+varying vec2 vU;varying float vA,vS,vC;flat varying int vK;
 uniform sampler2D tKit,tKitN,tDec,tSkin,tMask,tHair,tBrow,tShoe,tShoeN,tDet;
-uniform vec3 uTint,uHair,uIris,uBt,uBt2,uGl,uCol;uniform vec4 uP;uniform vec2 uBrow,uGaze;uniform float uGloss;
+uniform vec3 uTint,uHair,uIris,uBt,uBt2,uGl,uCol;uniform vec4 uP;uniform vec2 uBrow,uGaze;uniform float uGloss,uCap;
 // uP: x 두피에 비치는 머리색, y 수염, z 볼의 붉은 기, w 재질 단계(0 멀리 1 가까이)
 float gR,gA,gSh;vec2 gN;vec3 gT;float gH;
 vec2 decuv(vec2 u,vec4 r){return (u-r.xy)/(r.zw-r.xy);}
@@ -406,23 +431,36 @@ float nz(vec2 p){return fract(sin(dot(floor(p),vec2(127.1,311.7)))*43758.5453);}
 const FM = `
 gN=vec2(0.);gA=vA;gR=.8;gSh=0.;gH=0.;gT=vec3(0.);
 vec2 dux=dFdx(vU),duy=dFdy(vU);
+ // 애니메이션과 머리 흔들림이 모두 적용된 카메라 공간에서 접선 방향을 구한다.
+ vec3 dpX=dFdx(-vViewPosition),dpY=dFdy(-vViewPosition);
+ float uvFoot=max(length(dux),length(duy));
+ float collarWidth=max(.001,fwidth(vC)*.7);
 if(vK==0){
  vec4 s=textureGrad(tSkin,vU,dux,duy);vec3 k=textureGrad(tMask,vU,dux,duy).rgb;
  vec3 c=s.rgb*uTint;c=mix(c,uHair*.55+c*.10,k.r*uP.x);c=mix(c,uHair*.5+c*.42,k.g*uP.y);
  float hd=step(vU.x,.72);
  diffuseColor.rgb=c;gR=.58-k.b*uGloss*hd-uGloss*.22;
- vec2 p=textureGrad(tDet,vU*vec2(18.,27.),dux*vec2(18.,27.),duy*vec2(18.,27.)).rg*2.-1.;gN=p*.13*uP.w;
+ if(uP.w>.9){
+  vec2 p=textureGrad(tDet,vU*vec2(14.,21.),dux*vec2(14.,21.),duy*vec2(14.,21.)).rg*2.-1.;
+  gN=p*.14;gR=clamp(gR+.055*p.x,.30,.66);
+ }
+ // 밝은 이마·콧등과 매트한 수염 부분을 구분하고, 눈 주변과 콧방울의 굴곡을 살린다.
+ gA*=.82+.18*vA;
+ gR=mix(gR,.72,clamp(k.g*uP.y+k.r*uP.x,0.,1.));
+ diffuseColor.rgb*=vec3(1.,.975,.955)+vec3(.018,.025,.036)*vA;
  // 달리면 뺨에 약간 혈색이 돌고 이마와 코가 반짝인다.
  diffuseColor.rgb*=1.+uP.z*hd*(1.-k.r)*(1.-k.g)*vec3(.09,-.018,-.028);
 }else if(vK==1){
  vec2 d=vU*2.-1.-uGaze;float r=length(d),an=atan(d.y,d.x);
  float fb=.72+.28*sin(an*23.+sin(an*7.)*2.)*smoothstep(.12,.3,r);
- vec3 ir=mix(vec3(dot(uIris,vec3(.33))),uIris,.6)*fb*mix(1.25,.7,smoothstep(.16,.42,r))*(1.+.7*smoothstep(.15,-.35,d.y));
+ vec3 ir=mix(vec3(dot(uIris,vec3(.33))),uIris,.6)*fb*mix(1.25,.7,smoothstep(.16,.42,r))*(1.+.7*(1.-smoothstep(-.35,.15,d.y)));
  vec3 w=mix(vec3(.66,.64,.62),vec3(.60,.40,.36),smoothstep(.55,1.05,length(vU*2.-1.))*.75);
  vec3 c=mix(ir,w,smoothstep(.435,.48,r));c*=mix(1.,.30,smoothstep(.33,.435,r)*(1.-smoothstep(.435,.51,r)));
  c=mix(vec3(.006),c,smoothstep(.155,.185,r));
  c*=mix(1.,.42,smoothstep(.02,.62,vU.y*2.-1.));
- diffuseColor.rgb=c;gR=.10;gA=mix(.55,1.,vA);
+ // 눈꺼풀 아래 부드러운 그늘과 각막의 둥근 반사면
+ diffuseColor.rgb=c;gR=.16;gA=mix(.37,1.,vA);
+ gN=d*.20*(1.-smoothstep(.20,.60,r));
 }else if(vK==2){
  diffuseColor.rgb=vU.x>.5?vec3(.30,.075,.065):vec3(.74,.71,.65);gR=.35;gA=vU.x>.5?.35:.62;
 }else if(vK<=5){
@@ -430,12 +468,23 @@ if(vK==0){
  if(vK==3){vec2 q=decuv(vU,vec4(.555,.565,.885,.915));if(inb(q)&&vU.x>.45){vec4 e=textureGrad(tDec,vec2(q.x,mix(.20,1.,q.y)),dux/vec2(.33,.4375),duy/vec2(.33,.4375));c=c*(1.-e.a)+e.rgb;gSh=-e.a;}
   q=decuv(vU,vec4(.17,.615,.27,.675));if(inb(q)){vec4 e=textureGrad(tDec,q*vec2(.5,.2),dux*vec2(5.,3.3),duy*vec2(5.,3.3));c=c*(1.-e.a)+e.rgb;gSh=-e.a;}}
  else if(vK==4&&vS>.5){vec2 q=decuv(vU,vec4(.575,.065,.685,.140));if(inb(q)){vec4 e=textureGrad(tDec,q*vec2(.5,.2)+vec2(.5,0.),dux*vec2(4.5,2.6),duy*vec2(4.5,2.6));c=c*(1.-e.a)+e.rgb;gSh=-e.a;}}
- if(vC>.3){float fw=fwidth(vC)*.7;c=mix(c,uCol,smoothstep(.56-fw,.56+fw,vC));c*=1.-.22*smoothstep(.03+fw,.0,abs(vC-.56));}
+ if(vC>.3){c=mix(c,uCol,smoothstep(.56-collarWidth,.56+collarWidth,vC));c*=.78+.22*smoothstep(.0,.03+collarWidth,abs(vC-.56));}
+ if(uCap>.5&&vK==3&&vS>.5&&vU.y<.43){
+  // 한 쪽 소매만 쓰므로 주장 전용 2048² 유니폼 복사본이 필요 없다.
+  vec2 p=vU-vec2(.183,.294);
+  float aa=max(.0005,.56*uvFoot),y=abs(p.y);
+  float band=1.-smoothstep(.024-aa,.024+aa,y);
+  float hem=smoothstep(.019-aa,.019+aa,y);
+  float mark=(1.-smoothstep(.003-aa,.003+aa,abs(length(p)-.012)))*
+      (1.-smoothstep(.005-aa,.005+aa,p.x-abs(p.y)*.72));
+  c=mix(c,mix(vec3(1.,.62,.025),vec3(.014,.025,.05),max(hem,mark)),band);
+ }
  vec3 n=vK==5?vec3(.5,.5,.8):textureGrad(tKitN,vU,dux,duy).rgb;
- float wv=textureGrad(tDet,vU*vec2(26.),dux*26.,duy*26.).b;
- gN=(n.xy*2.-1.)*1.15;if(vK!=5&&vU.x<.455&&vU.y<.43&&vS<.5||vK==4&&vS<.5)gN.x=-gN.x;
- diffuseColor.rgb=c*mix(.86,1.06,smoothstep(.3,1.,n.b+.12))*mix(1.,.80+.30*wv,uP.w*(gSh<0.?.2:1.));
- gR=.80+gSh*.25;gSh=1.+gSh*.8;gA=vA*mix(.75,1.,smoothstep(.3,.8,n.b));
+ float wv=.62;
+ if(uP.w>.9 && uvFoot<.005) wv=textureGrad(tDet,vU*vec2(12.),dux*12.,duy*12.).b;
+ gN=(n.xy*2.-1.)*mix(.78,1.32,uP.w);if(vK!=5&&vU.x<.455&&vU.y<.43&&vS<.5||vK==4&&vS<.5)gN.x=-gN.x;
+ diffuseColor.rgb=c*mix(.79,1.04,smoothstep(.27,.92,n.b))*(1.+(wv-.62)*(gSh<0.?.06:.29));
+ gR=.76+gSh*.29+.125*(wv-.62);gSh=1.+gSh*.8;gA=vA*mix(.68,1.,smoothstep(.3,.83,n.b));
 }else if(vK==6){
  vec3 m=textureGrad(tShoe,vU,dux,duy).rgb,n=textureGrad(tShoeN,vU,dux,duy).rgb;
  vec3 c=mix(uBt,uBt2,m.r);c=mix(c,mix(uBt2,vec3(.92),.55),n.b*.8);
@@ -449,8 +498,8 @@ if(vK==0){
 }else if(vK==8){
  vec4 h=textureGrad(tHair,vU,dux,duy);float w=max(length(dux),length(duy))*1024.;
  float a=h.a*(1.+max(0.,log2(max(w,1.)))*.22);if(a<mix(.42,.16+.56*nz(gl_FragCoord.xy),uP.w*.9))discard;
- vec3 px=dFdx(vR),py=dFdy(vR);vec2 dr=normalize(h.gb*2.-1.+1e-4);float th=.5*atan(dr.y,dr.x);
- float dt=dux.x*duy.y-dux.y*duy.x;vec3 pu=(px*duy.y-py*dux.y)*sign(dt),pv=(py*dux.x-px*duy.x)*sign(dt);
+ vec2 dr=normalize(h.gb*2.-1.+1e-4);float th=.5*atan(dr.y,dr.x);
+ float dt=dux.x*duy.y-dux.y*duy.x;vec3 pu=(dpX*duy.y-dpY*dux.y)*sign(dt),pv=(dpY*dux.x-dpX*duy.x)*sign(dt);
  gT=normalize(cos(th)*pu+sin(th)*pv+vec3(1e-7));gH=h.r;
  diffuseColor.rgb=uHair*(.34+1.05*h.r)*mix(.55,1.,vA);gR=.62;gA=vA*mix(.5,1.,h.r);gSh=0.;
 }else{
@@ -466,7 +515,7 @@ gA=clamp(gA,0.,1.);
 const FN = `
 if(vK==8)normal=normalize(vNormal);else if(vK>8&&dot(normal,vViewPosition)<0.)normal=-normal;
 if(dot(gN,gN)>1e-6){
- vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition);vec3 N=normal;
+ vec3 q0=dpX,q1=dpY;vec3 N=normal;
  vec3 a=cross(q1,N),b=cross(N,q0);vec3 t=a*dux.x+b*duy.x,bt=a*dux.y+b*duy.y;float dd=max(dot(t,t),dot(bt,bt));
  float sc=dd==0.?0.:inversesqrt(dd);normal=normalize(t*(gN.x*sc)+bt*(gN.y*sc)+N);
 }
@@ -480,12 +529,12 @@ const LP = THREE.ShaderChunk.lights_physical_pars_fragment
  reflectedLight.directDiffuse+=directLight.color*(mix(q,vec3(clamp(nl,0.,1.)),.25)+vec3(bk,bk*.28,bk*.14))*BRDF_Lambert(material.diffuseColor);}
 else if(vK==8){float nl=clamp(dot(geometryNormal,directLight.direction)*.65+.35,0.,1.);
  reflectedLight.directDiffuse+=directLight.color*nl*nl*BRDF_Lambert(material.diffuseColor);
- vec3 T=normalize((viewMatrix*vec4(gTw,0.)).xyz);vec3 H=normalize(directLight.direction+geometryViewDir);
- T=normalize(T-geometryNormal*dot(T,geometryNormal));
+ vec3 T=gT;vec3 H=normalize(directLight.direction+geometryViewDir);
+ T=normalize(T-geometryNormal*dot(T,geometryNormal)+vec3(1.e-6));
  float th=dot(T,H)+(gH-.55)*.30,t2=dot(T,H)+(gH-.5)*.45;
  float s1=pow(sqrt(max(0.,1.-th*th)),90.),s2=pow(sqrt(max(0.,1.-t2*t2)),20.);
  float vis=smoothstep(-.1,.5,dot(geometryNormal,directLight.direction))*gA;
- reflectedLight.directSpecular+=directLight.color*vis*(vec3(.055)*s1+material.diffuseColor*.55*s2);}
+ reflectedLight.directSpecular+=directLight.color*vis*(vec3(.028,.026,.024)*s1+(material.diffuseColor*.38+.005)*s2);}
 else reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );`,
   )
   .replace(
@@ -499,16 +548,9 @@ function material(u) {
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = VP + s.vertexShader.replace('#include <begin_vertex>', VB).replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\n');
-    s.vertexShader = s.vertexShader
-      .replace('varying float vA,vS,vC;', 'varying float vA,vS,vC;varying mat3 vB;')
-      .replace(
-        '#include <skinning_vertex>',
-        '#include <skinning_vertex>\n vB=mat3(1.);\n#ifdef USE_SKINNING\n if(vK==8)vB=mat3(modelMatrix)*mat3(bindMatrixInverse)*mat3(boneMatX)*mat3(bindMatrix);\n#endif',
-      );
+    s.vertexShader = VP + s.vertexShader.replace('#include <begin_vertex>', VB);
     s.fragmentShader = (FP + s.fragmentShader)
-      .replace('varying float vA,vS,vC;', 'varying float vA,vS,vC;varying mat3 vB;vec3 gTw;')
-      .replace('#include <map_fragment>', FM + 'gTw=vB*gT;')
+      .replace('#include <map_fragment>', FM)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;')
       .replace('#include <normal_fragment_maps>', FN)
       .replace('#include <lights_physical_pars_fragment>', LP)
@@ -518,12 +560,13 @@ function material(u) {
  reflectedLight.directDiffuse*=mix(vec3(1.),ac,.45);reflectedLight.directSpecular*=mix(1.,gA,.5);
  float nv=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
  if(vK>=3&&vK<=5)reflectedLight.indirectDiffuse+=(diffuseColor.rgb+.03)*pow(nv,3.)*.30*gSh*gA*(reflectedLight.indirectDiffuse/(diffuseColor.rgb+.02));
- if(vK==0)reflectedLight.indirectDiffuse*=1.+vec3(.22,.05,.02)*pow(nv,2.);
+ if(vK==0)reflectedLight.indirectDiffuse*=1.+vec3(.18,.058,.028)*nv*nv;
+ if(vK==1)reflectedLight.indirectSpecular*=mix(.40,1.,gA);
  // 조명탑을 등진 옷과 머리카락의 가장자리. 기존 법선으로 계산한다.
  if(vK==3||vK==8)reflectedLight.indirectSpecular+=vec3(.068,.090,.124)*nv*nv*nv*max(0.,normal.y+.22)*gA;}`,
       );
   };
-  m.customProgramCacheKey = () => 'soccer-body-5';
+  m.customProgramCacheKey = () => 'soccer-body-6';
   return m;
 }
 const col = (h) => new THREE.Color(h);
@@ -618,10 +661,11 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
     uBt2: val(col(kit.bt2 || bt[1])),
     uCol: val(col(kit.cl || kit.t)),
     uGl: val(col(kit.gl || '#e8ff3a')),
-    uP: val(new THREE.Vector4(D.hair[C.hair] ? 0.8 : 0.93, C.beard * 0.75, 0, 1)),
+    uP: val(new THREE.Vector4(D.hair[C.hair] ? 0.8 : 0.93, C.beard * 0.75, 0, .55)),
     uBrow: val(new THREE.Vector2((C.brow % 6 % 4) * 0.25, C.brow % 6 < 4 ? 0.5 : 0)),
     uGaze: val(new THREE.Vector2()),
     uGloss: val(0.16),
+    uCap: val(no === 10 || kit.captain ? 1 : 0),
   };
   const m = new THREE.SkinnedMesh(G[1], material(u));
   m.bind(sk, new THREE.Matrix4());
@@ -640,8 +684,9 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
     V.y += 1.2;
     const d = max(0.3, V.distanceTo(cam.position)),
       s = 2.4 / (d * Math.tan((cam.fov * PI) / 360) * 2), // 화면 높이에서 키가 차지하는 비율
-      a = low ? 0.75 : 0.42,
-      b = low ? 0.16 : 0.085,
+      // 6인치 화면의 골 장면과 다시 보기에도 얼굴 표정과 축구화 스터드를 남긴다.
+      a = low ? 0.49 : 0.36,
+      b = low ? 0.125 : 0.085,
       h = 0.88;
     const n = s > a * (lv === 0 ? h : 1) ? 0 : s > b * (lv <= 1 ? h : 1) ? 1 : 2;
     if (n !== lv) setLod(n);
@@ -731,14 +776,13 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
       g.y += (gy - g.y) * min(1, dt * 22);
     },
     setKit(K, no, name) {
-      u.tKit.value = kitTex(no === 10 ? { ...K, captain: true } : K, low);
+      u.tKit.value = kitTex(K, low);
+      u.uCap.value = no === 10 || K.captain ? 1 : 0;
       decal(K, no, name, u.tDec.value);
       u.uCol.value.set(K.cl || K.t);
       u.uGl.value.set(K.gl || '#e8ff3a');
-      if (K.bt2) {
-        u.uBt.value.set(K.bt);
-        u.uBt2.value.set(K.bt2);
-      }
+      u.uBt.value.set(K.bt2 ? K.bt : bt[0]);
+      u.uBt2.value.set(K.bt2 || bt[1]);
     },
     dispose() {
       m.material.dispose();

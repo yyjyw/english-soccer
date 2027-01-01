@@ -1,4 +1,5 @@
 // 3D 화면: 선수, 카메라, 빛, 효과. 규칙은 sim.js에 있고 여기서는 보여 주기만 한다.
+import {composition} from './broadcast.js';
 import * as THREE from 'three';
 import { F, SPOT, N as TEAM } from './sim.js';
 import * as People from './people.js';
@@ -201,6 +202,25 @@ export async function createStage(cv, onProgress = () => {}) {
   ball.castShadow = ball.receiveShadow = true;
   scene.add(ball);
   AR.ball = ball;
+  // Draw a narrow marker only at pixels where another opaque object is
+  // between the viewer and the near surface of the ball. No depth readback.
+  const locator = new THREE.Mesh(ball.geometry,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,depthFunc:THREE.GreaterDepth,
+    vertexShader:`varying float angle;
+      void main(){
+        vec4 pos=modelViewMatrix*vec4(position,1.);
+        angle=dot(normalize(normalMatrix*normal),normalize(-pos.xyz));
+        gl_Position=projectionMatrix*pos;
+      }`,
+    fragmentShader:`varying float angle;
+      void main(){
+        float rim=smoothstep(.04,.24,angle)*(1.-smoothstep(.46,.62,angle));
+        gl_FragColor=vec4(1.,.92,.62,rim*.84);
+      }`
+  }));
+  ball.add(locator);
+  locator.visible=false;
+  locator.renderOrder=6;
   // 발밑 그늘
   const blobT = canvas(64, 64, (g) => {
       const q = g.createRadialGradient(32, 32, 1, 32, 32, 31);
@@ -1004,6 +1024,8 @@ export async function createStage(cv, onProgress = () => {}) {
   // 중계 카메라가 쓰는 공의 위치와 부드러운 속도
   const bv = V(0, 0, 0),
     bs = V(0, 0, 0);
+  const compose=composition();
+  let previousMatch=-1,lastBallX=0,lastBallZ=0;
   const framer = createMatchFramer(), stillBall = V(0, BR, 0), zeroVelocity = V(0, 0, 0);
   let live = null,
     cameraChoice = 'auto',
@@ -1012,8 +1034,13 @@ export async function createStage(cv, onProgress = () => {}) {
   const CAM = {
     /* 중계 화면. 공이 갈 곳을 스스로 내다보므로 공의 위치만 넘기면 된다. zm 은 1보다 작을수록 가깝다 */
     match(x, z, zm = 1) {
-      const track = live && abs(x - bv.x) <= 4.1 && abs(z - bv.z) < 4,
-        f = framer(cameraChoice, W / H, track ? live : null, track ? bv : stillBall.set(x, BR, z), track ? bs : zeroVelocity, zm);
+      const track = live && abs(x - bv.x) <= 5.8 && abs(z - bv.z) < 4,
+        anchor = track ? bv : stillBall.set(x, BR, z),
+        frame = framer(cameraChoice, W / H, track ? live : null, anchor, track ? bs : zeroVelocity, zm),
+        elapsed = U.time.value-previousMatch,
+        reset = elapsed>.12 || hypot(anchor.x-lastBallX,anchor.z-lastBallZ)>4,
+        f = cameraChoice==='drive'?frame:compose(frame,anchor,cameraChoice,elapsed,reset);
+      previousMatch=U.time.value;lastBallX=anchor.x;lastBallZ=anchor.z;
       hand = cameraChoice === 'wide' ? 0.08 : 0.25;
       lag = f.lag;
       deepT = cameraChoice === 'action' ? 0.33 : 0.15;
@@ -1037,7 +1064,7 @@ export async function createStage(cv, onProgress = () => {}) {
         tl.set(b.x, max(0.9, b.y * 0.8), b.z);
         fovT = w ? 40 : 58;
       } else if (n === 1) {
-        tp.set(s * (F.L + 3.1), 2.2 + u * 0.5, -Math.sign(z || 1) * (F.GW * 0.55));
+        tp.set(s * (F.L + 3.1), 2.2 + u * 0.5, side * (F.GW * 0.55));
         tl.set(min(b.x * s, F.L - 3) * s, max(1, b.y * 0.8 + 0.25), b.z);
         fovT = w ? 48 : 70;
       } else if (n === 2) {
@@ -1211,8 +1238,9 @@ export async function createStage(cv, onProgress = () => {}) {
       cam.position.y += (sin(t * 1.1 + 2) + sin(t * 2.7) * 0.35) * d * 0.7;
     }
     if (shake > 0.01) {
-      cam.position.x += (random() - 0.5) * shake;
-      cam.position.y += (random() - 0.5) * shake;
+      // Sample a continuous vibration in seconds instead of a random jump per frame.
+      cam.position.x += (sin(t*57)*.21+sin(t*34)*.08)*shake;
+      cam.position.y += (cos(t*49)*.16+sin(t*29)*.06)*shake;
       shake *= exp(-dt * 7);
     }
     cam.lookAt(cl);
@@ -1671,6 +1699,7 @@ export async function createStage(cv, onProgress = () => {}) {
       const kitKey = [a.ab, b.ab, JSON.stringify([sq, nos])].join();
       if (kitKey === api._k) return;
       api._k = kitKey;
+      AR.grass.resetWear?.();
       KM[0] = a;
       KM[1] = b;
       // 같은 구장에서 조명과 잔디를 상대 팀에 맞춰 바꾼다. 셰이더를 다시 만들지 않는다.
@@ -1838,6 +1867,7 @@ export async function createStage(cv, onProgress = () => {}) {
           q.fix = p.fix;
           q.off = p.off;
           const began = drive(c.p, q, S, c.skip, c.driver);
+          if ((began==='slide'||began==='tackle') && S.events) AR.grass.scar?.(x,z,fc);
           c.skip = 0;
           if (began === 'slide' || began === 'tackle' || began === 'fall' || began === 'spin')
             FX.dust(x, z, began === 'slide' ? 12 : 7);
@@ -1914,6 +1944,7 @@ export async function createStage(cv, onProgress = () => {}) {
       const fd = dt * (cine.on && cine.ph > 1 ? 0.6 : 1);
       fxStep(fd);
       view(cine.on ? 0 : dt);
+      locator.visible=!!live && live.phase==='play' && !cine.on && !inHand && live.level?.includes('human');
       stepTrail(dt);
       clearView();
       stepBlobs();

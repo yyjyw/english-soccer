@@ -74,9 +74,45 @@ vec3 turf(vec2 p,float w){vec3 n1=TC(p*.021).rgb,n2=TC(p.yx*.083+.3).rgb;
  wear*=smoothstep(.25,.72,n2.g*.6+n2.b*.4+wear*.12);return vec3(band,clamp(wear,0.,1.),n1.r*.65+n2.r*.35);}
 vec3 green(vec3 t,float h){vec3 c=mix(vec3(.015,.081,.010),vec3(.057,.154,.022),t.z);c=mix(c,vec3(.168,.140,.066),t.y*.62);return c;}
 `;
+// 경기마다 새로 까는 잔디. 태클의 진행 방향으로 남는 두 줄의 흠집을
+// 1채널 텍스처에 누적한다. 흠집이 생기는 프레임에만 GPU에 보낸다.
+export function makeWear(low) {
+  const density = low ? 4 : 8, width = 80 * density, height = 52 * density,
+    data = new Uint8Array(width * height),
+    map = new THREE.DataTexture(data, width, height, THREE.RedFormat);
+  map.magFilter = map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  let used = false;
+  function scar(x, z, yaw) {
+    if (!Number.isFinite(x + z + yaw)) return;
+    const sx = Math.sin(yaw), sz = Math.cos(yaw), X = width / 2 + x * density, Y = height / 2 + z * density;
+    for (const side of [-1, 1]) {
+      const n = Math.round(density * (1.1 + Math.random() * .65));
+      for (let i = 0; i < n; i++) {
+        const delta = side * .14 * density + Math.random() * .8 - .4,
+          u = Math.floor(X + sx * i + sz * delta), v = Math.floor(Y + sz * i - sx * delta);
+        if (u < 0 || u >= width || v < 0 || v >= height) continue;
+        const k = u + width * v;
+        data[k] = Math.max(data[k], (90 + Math.random() * 165) * (1 - .85 * i / n));
+        used = true;
+      }
+    }
+    if (used) map.needsUpdate = true;
+  }
+  function resetWear() {
+    if (!used) return;
+    data.fill(0);
+    map.needsUpdate = true;
+    used = false;
+  }
+  return { map, scar, resetWear };
+}
+
 export function buildGrass(scene, U, { low = false } = {}) {
+  const wear = makeWear(low);
   const GR = {
       tC: { value: cloudTex(low ? 128 : 256) },
+      tWear: { value: wear.map },
       tA: { value: flat(102, 102, 102) },
       tN: { value: flat(128, 128, 128) },
       uIce: { value: 0 },
@@ -108,12 +144,14 @@ export function buildGrass(scene, U, { low = false } = {}) {
       'varying vec3 vW;\n' +
       s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
     s.fragmentShader =
-      `varying vec3 vW;uniform sampler2D tA,tN;uniform float uTime;uniform vec3 uLed;vec3 gN;float gLn,gH;\n#define TC(u) texture2D(tC,u)\n${COMMON}\n` +
+      `varying vec3 vW;uniform sampler2D tA,tN,tWear;uniform float uTime;uniform vec3 uLed;vec3 gN;float gLn,gH;\n#define TC(u) texture2D(tC,u)\n${COMMON}\n` +
       s.fragmentShader
         .replace(
           '#include <map_fragment>',
           `vec2 p=vW.xz,dx=dFdx(p),dy=dFdy(p);float fw=max(length(dx),length(dy)),dist=length(vViewPosition);
   vec3 t=turf(p,fw);vec3 vd=normalize(cameraPosition-vW);
+  float scuff=texture2D(tWear,p/vec2(80.,52.)+.5).r;
+  t.y=max(t.y,scuff);
   vec2 u1=p*.667,u2=mat2(.8,-.6,.6,.8)*p*.41+.37;vec3 a1=texture2D(tA,u1).rgb,m1=texture2D(tN,u1).rgb;
   ${
     low
@@ -125,7 +163,14 @@ export function buildGrass(scene, U, { low = false } = {}) {
   float lean=t.x*(.235+.045*vd.x);
   vec3 c=green(t,gH)*(1.+lean)*(.87+.26*nz.g)*(.91+.18*nz.r);
   vec3 bl=a*2.5;bl=mix(vec3(1.),bl*bl*.92+.04,1.-.55*smoothstep(6.,30.,dist));c*=bl;
+  // 밀린 흙과 롤러 자국. 먼 화면에서 가는 줄이 깜박이지 않게 한다.
+  float seam=abs(fract(p.x*uMow.x+.5)-.5);
+  float roll=(1.-smoothstep(.005,.025,seam))*(1.-smoothstep(.045,.16,fw));
+  c*=1.-.085*roll-.27*scuff;
   float out_=1.-inside(p);c*=1.-.16*out_;
+  vec2 edge=abs(p)-vec2(${f(F.L)},${f(F.W)});
+  float fence=min(abs(edge.x-3.),abs(edge.y-1.5));
+  c*=1.-.42*(1.-smoothstep(.0,.52,fence));
   // 광고판 바깥은 짙은 인조 잔디
   float rim=max(step(${f(F.W + 1.62)},abs(p.y)),step(${f(F.L + 3.1)},abs(p.x)));c=mix(c,vec3(.020,.046,.030)*(.7+.6*gH),rim);
   // 경기장 조명은 가운데가 조금 더 밝다
@@ -204,5 +249,5 @@ export function buildGrass(scene, U, { low = false } = {}) {
     };
     scene.add(blades);
   }
-  return { ground, blades, uniforms: GR, ready };
+  return { ground, blades, uniforms: GR, ready, scar: wear.scar, resetWear: wear.resetWear };
 }

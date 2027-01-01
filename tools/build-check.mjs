@@ -143,6 +143,20 @@ try {
   const kits=await p.evaluate(()=>SG.st.clubs.map(x=>[x.ab,x.kit.a]));
   console.log('유니폼',kits);
   if(kits[1][0]!=='DUC'||kits[0][1]===kits[1][1])bad.push('유니폼 적용 실패');
+  // The live toggle should change orientation and restore the previous lens.
+  await tap('#lens');
+  const drive=await p.evaluate(()=>{
+    SG.tick(1/120);
+    const {cam,cameraMode,ball}=SG.st;
+    const v=ball.position.clone().project(cam);
+    return [cameraMode,cam.matrixWorld.elements[2],v.x,v.y];
+  });
+  console.log('돌파 시점, 오른쪽 축과 공의 정규화 좌표', drive);
+  if(drive[0]!=='drive'||drive[1]<.7||!drive.slice(2).every(v=>Math.abs(v)<.92))bad.push('돌파 카메라 구도 확인 필요');
+  await shot('app-drive');
+  await tap('#lens');
+  if(!await p.evaluate(()=>SG.st.cameraMode==='auto'&&SG.set.camera==='auto'))bad.push('이전 카메라 복귀 실패');
+  await p.evaluate(()=>SG.tick(1/60));
   const b1 = await p.evaluate(back),
     t1 = await p.evaluate(() => document.getElementById('panel').innerText.slice(0, 40));
   await tap('[data-val=wide]');
