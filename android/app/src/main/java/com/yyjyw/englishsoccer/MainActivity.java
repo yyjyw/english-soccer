@@ -1,4 +1,4 @@
-package com.yyjyw.englishsoccer;
+package kr.starlight.english.eleven;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;

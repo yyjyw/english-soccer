@@ -21,7 +21,7 @@ export const HARD = [
   { ko: '보통', en: 'Normal', u: [0.48, 0.8], easy: 1.2, push: 0.08, time: 1.6 },
   { ko: '어려움', en: 'Hard', u: [0.74, 0.95], easy: 0.8, push: 0.15, time: 1 },
   { ko: '최강', en: 'Extreme', u: [0.92, 1.15], easy: 0, push: 0.15, time: 0.72 },
-  { ko: '쉬움', en: 'Easy', u: [0.12, 0.36], easy: 1.5, push: 0.05, time: Infinity },
+  { ko: '쉬움', en: 'Easy', u: [0.23, 0.47], easy: 1.5, push: 0.14, time: Infinity },
 ];
 export const EASY = 3;
 export const strength = (lv, h = 1) => {
@@ -387,8 +387,8 @@ export function kickoff(S, t) {
     p.sta = 1;
   }
   const A = S.P.filter((p) => p.t === t && p.i && !p.off),
-    q = A[A.length - 1],
-    m = A[A.length - 2];
+    q = A.find(p=>p.i===9)||A.at(-1),
+    m = A.filter(p=>p!==q).at(-1);
   q.x = -0.7 * dir(S, t);
   q.z = 0;
   if (m) {

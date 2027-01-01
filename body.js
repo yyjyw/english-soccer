@@ -287,6 +287,7 @@ export function kitCanvas(K, no, name, gk, S = 1024) {
     if (P === 'hoops') for (let i = 0; i < 3; i++) R(-9, 18 + i * 66, w + 18, 34, K.b);
     R(-9, h - 30, w + 18, 40, K.t);
     R(-9, h - 37, w + 18, 4, K.num);
+    if(K.captain) R(-9,h-84,w+18,38,'#ffcf23');
     stitch([
       [-9, h - 26],
       [w + 9, h - 26],
@@ -722,7 +723,7 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
       g.y += (gy - g.y) * min(1, dt * 22);
     },
     setKit(K, no, name) {
-      u.tKit.value = kitTex(K, low);
+      u.tKit.value = kitTex(no===10 ? {...K, captain:true} : K, low);
       decal(K, no, name, u.tDec.value);
       u.uCol.value.set(K.cl || K.t);
       u.uGl.value.set(K.gl || '#e8ff3a');

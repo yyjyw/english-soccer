@@ -1,4 +1,4 @@
-package com.yyjyw.englishsoccer;
+package kr.starlight.english.eleven;
 
 import android.content.Context;
 import android.os.Bundle;
@@ -82,6 +82,7 @@ final class Speech {
             tell("error", u); // 휴대폰에 그 언어 목소리가 없다
             return;
         }
+        tts.setPitch(0.86f);
         tts.setSpeechRate(rate);
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), u) != TextToSpeech.SUCCESS) tell("error", u);
     }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 인터넷 권한을 일부러 넣지 않았다. 게임은 앱 안의 파일만 쓴다. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.yyjyw.englishsoccer">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.starlight.english.eleven">
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>

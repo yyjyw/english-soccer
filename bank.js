@@ -1,7 +1,8 @@
 /* 문제 은행. 쓰는 법: import { nextQuestion } from './bank.js'
-   nextQuestion({level:'K'|'A2'|'B1'|'B2'|'C1', kind:'shot'|'chain2'|'chain3'|'var'|'pen'|'keeper', seen, miss})
+   nextQuestion({level:'K'|'A2'|'B1'|'B2'|'C1', kind:'shot'|'chain2'|'chain3'|'var'|'pen'|'keeper', seen, miss, types})
    돌려주는 값은 예전과 같은 배열 [문제, 정답, 오답, 오답, 오답, 풀이, 어려움(0·1), {ko, say, pic, type, kind}]. 없으면 null.
    seen: 이미 낸 문제 글(q[0])의 Set 이나 배열, miss: {문제 글: 남은 복습 횟수}. 둘 다 없어도 된다. */
+import { questionType } from './career.js';
 import { K } from './bank-k.js';
 import { A2 } from './bank-a2.js';
 import { B1 } from './bank-b1.js';
@@ -75,7 +76,7 @@ const when = new Map(),
   lastType = {},
   pick = (a) => a[(Math.random() * a.length) | 0];
 let turn = 0;
-export function nextQuestion({ level = 'K', kind = 'shot', seen, miss } = {}) {
+export function nextQuestion({ level = 'K', kind = 'shot', seen, miss, types } = {}) {
   const all = pool(level);
   if (!all.length) return null;
   if (!KINDS.includes(kind)) kind = 'shot';
@@ -100,6 +101,9 @@ export function nextQuestion({ level = 'K', kind = 'shot', seen, miss } = {}) {
   for (const q of c) (g[q[7].type] ||= []).push(q);
   let ts = Object.keys(g);
   if (ts.length > 1) ts = ts.filter((t) => t !== lastType[kind]);
+  // 단계별 학습 유형 중 아직 남은 것을 우선하고, 없으면 일반 출제 규칙을 쓴다.
+  const preferred = types?.filter((t) => ts.includes(t));
+  if (preferred?.length) return out(pick(g[questionType({ types: preferred })]));
   let r = Math.random() * ts.reduce((a, t) => a + Math.sqrt(g[t].length), 0);
   const t = ts.find((t) => (r -= Math.sqrt(g[t].length)) < 0) || ts[0];
   return out(pick(g[t]));

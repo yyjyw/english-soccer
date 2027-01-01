@@ -9,7 +9,7 @@ export const fresh = () => ({
   v: VER,
   mode: 'league',
   hard: '3',
-  lev: 'K',
+  lev: 'auto',
   n: 't2',
   pn: '3',
   form: null,
@@ -49,7 +49,7 @@ export function loadSave(txt) {
     const { lg, won, miss, pq, ...rest } = N;
     void [lg, won, miss, pq];
     s = { ...s, ...rest };
-  } else if (o.v < 4) {
+  } else if (o.v < 4 && o.sq?.[0]?.length!==11) {
     const Q = ['Rocky', 'Bones', 'Shadow', 'Hexa', 'Skully'],
       B5 = [
         { sp: 2, sh: 1, ps: 3, df: 4 },
@@ -86,7 +86,7 @@ export function loadSave(txt) {
   s.xp = Array.from({ length: M }, (_, i) => Math.max(0, +s.xp?.[i] || 0));
   s.pt = Math.max(0, +s.pt || 0);
   s.won = Math.max(0, Math.min(6, +s.won || 0));
-  if (!(+s.lg >= 1 && +s.lg <= 6)) s.lg = '1';
+  if (!(+s.lg >= 1 && +s.lg <= 20)) s.lg = '1';
   if (!/^[0-3]$/.test(s.hard)) s.hard = N.hard;
   for (const k of ['bd', 'miss']) s[k] = obj(s[k]) || {};
   return s;

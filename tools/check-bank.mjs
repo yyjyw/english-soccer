@@ -73,8 +73,9 @@ for (const L of ['K', 'A2', 'B1']) {
     const lo = rate(a, long),
       sh = rate(a, short),
       pos = [0, 0, 0, 0];
-    for (const q of a) for (let i = 0; i < 200; i++) pos[shuffled(q).right]++;
-    const p = pos.map((x) => x / a.length / 200);
+    const trials = Math.max(200, Math.ceil(20000 / a.length));
+    for (const q of a) for (let i = 0; i < trials; i++) pos[shuffled(q).right]++;
+    const p = pos.map((x) => x / a.length / trials);
     console.log(
       ` ${k.padEnd(7)} ${String(a.length).padStart(3)}  정답이 가장 긴 비율 ${(lo * 100).toFixed(0)}%  가장 짧은 비율 ${(sh * 100).toFixed(0)}%  섞은 뒤 위치 ${p.map((x) => (x * 100).toFixed(0)).join('/')}`,
     );

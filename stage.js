@@ -24,7 +24,7 @@ const canvas = (w, h, f) => {
 const BR = 0.21;
 // 얼굴 원본은 10종. 두 팀 22명은 [얼굴, 변형 번호]로 서로 다르게 만든다
 export const LINE = [
-    ['bruno', 'arthur', 'robin', 'luna', 'leo', 'victor', 'jay', 'mia', 'oscar', 'rocky', 'robin'],
+    ['bruno','arthur','robin','oscar','rocky','victor','jay','arthur','luna','leo','robin'],
     ['rocky', 'oscar', 'jay', 'mia', 'victor', 'arthur', 'leo', 'luna', 'bruno', 'robin', 'jay'],
   ],
   VARIANT = [
@@ -153,7 +153,7 @@ export async function createStage(cv, onProgress = () => {}) {
   ]);
   {
     const pm = new THREE.PMREMGenerator(R);
-    scene.environment = pm.fromScene(envScene(), 0.03).texture;
+    scene.environment = pm.fromScene(envScene(), 0.03,0.1,100,{size: phone||low?64:128}).texture;
     scene.environmentIntensity = 0.5;
     pm.dispose();
   }

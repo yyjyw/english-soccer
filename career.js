@@ -148,7 +148,7 @@ const TEAMS = [
     '셋, 둘, 하나! 신호와 함께 튀어 나가는 빠른 팀이에요.', '공을 갖기 전에 앞에서 먼저 압박해요.'),
   T('Chess Castle', '체스 캐슬', 'CHS', 'rook', '', ['#f5f2ea', '#26262b', '#8f8a7c', '#b99b52'], '#cfc7b2',
     { a: '#ece6d6', b: '#1f1f24', t: '#b99b52', s: '#1f1f24', sn: '#ece6d6', k: '#ece6d6', num: '#b8862b', no2: '#1f1f24', pat: 'half', sp: 'YOUR MOVE', bt: '#b99b52' },
-    '3-5-2', [0.65, 0.65, 0.65, 0.6, 0.85], [3, 5, 5, 1], 'Rookie Bishop Knighton Pawnee Castellan Tacta Queenie Gambit Checker Kingsley Matey', [6, 'Queenie', '퀴니', '세 수 앞을 보는 패스'],
+    '4-3-3', [0.8, 0.65, 0.75, 0.65, 0.9], [4, 4, 4, 2], 'Rookie Bishop Knighton Pawnee Castellan Tacta Queenie Gambit Checker Kingsley Matey', [6, 'Queenie', '퀴니', '세 수 앞을 보는 패스'],
     '세 수 앞을 내다보고 움직이는 생각 깊은 팀이에요.', '수비 줄을 나란히 맞추면 수를 막을 수 있어요.'),
   T('Aurora Dancers', '오로라 댄서스', 'AUR', 'aurora', 'round', ['#10302c', '#3b1b4f', '#9dffcf', '#d7ffe9'], '#9dffcf',
     { a: '#e9dcff', b: '#6fe3b4', t: '#10302c', s: '#10302c', sn: '#9dffcf', k: '#e9dcff', num: '#10302c', no2: '#ffffff', pat: 'fade', sp: 'DANCE ON', bt: '#9dffcf', fan: '#9dffcf' },

@@ -25,7 +25,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(shots, { recursive: true });
 execFileSync('unzip', ['-q', path.join(root, 'build', apk), 'assets/web/*', '-d', dir]);
 const bad = [],
-  b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }),
+  b = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--disable-accelerated-2d-canvas', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }),
   p = await b.newPage({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true });
 p.setDefaultTimeout(60000);
 p.on('pageerror', (e) => bad.push('오류 ' + e.message));
@@ -38,6 +38,9 @@ await p.route('**/*', (r) => {
   r.fulfill({ body: fs.readFileSync(f), headers: { 'content-type': types[f.split('.').pop()] || 'application/octet-stream' } });
 });
 await p.addInitScript(() => {
+  // 소프트웨어 렌더러에서는 검사하려는 프레임만 그린다.
+  const raf = requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = f => f.name === 'frame' ? 0 : raf(f);
   delete Window.prototype.speechSynthesis;
   delete window.speechSynthesis;
   delete window.SpeechSynthesisUtterance;
@@ -49,12 +52,13 @@ await p.addInitScript(() => {
   };
 });
 const t0 = Date.now(),
-  shot = (n) => p.screenshot({ path: path.join(shots, n + '.png'), timeout: 60000 });
+  shot = (n) => p.screenshot({ path: path.join(shots, n + '.png'), timeout: 120000 });
 try {
   await p.goto('https://appassets.androidplatform.net/index.html');
-  await p.waitForFunction(() => !document.getElementById('menu').hidden, null, { timeout: 120000 });
+  await p.waitForFunction(() => !document.getElementById('menu').hidden, null, { timeout: 240000 });
   console.log('첫 화면', Date.now() - t0, 'ms');
   await p.waitForTimeout(500);
+  await p.evaluate(()=>SG.tick(.04));
   await shot('app-menu');
   console.log('글꼴', await p.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family + ' ' + f.weight + ' ' + f.style).join(' | ')));
   const u = await p.evaluate(
@@ -72,19 +76,29 @@ try {
   const b0 = await p.evaluate(back);
   console.log('첫 화면에서 뒤로 가기', b0, '(false 면 앱 끝내기 안내)');
   if (b0 !== false) bad.push('첫 화면에서 뒤로 가기로 앱을 끝낼 수 없음');
-  await p.evaluate(() => document.querySelector('#f [type=submit], #f .go')?.click());
-  await p.waitForFunction(() => !document.getElementById('hud').hidden, null, { timeout: 60000 });
+  await p.evaluate(() => document.querySelector('#play')?.click());
+  await p.waitForFunction(() => !document.getElementById('hud').hidden, null, { timeout: 120000 });
   // 시작 안내를 넘기고 경기가 돌 때까지 단추를 누른다
   for (let i = 0; i < 25; i++) {
     if (await p.evaluate(() => document.getElementById('panel').hidden)) break;
-    await p.evaluate(() => document.querySelector('#panel button.go:not(:disabled)')?.click());
+    await p.evaluate(() => document.querySelector('#panel [data-x=k]:not(:disabled)')?.click());
     await p.waitForTimeout(800);
   }
-  await p.waitForTimeout(2500);
+  const phase = await p.evaluate(() => {
+    const render = SG.st.render;
+    SG.st.render = () => {};
+    for(let i=0; i<55; i++) SG.tick(.04);
+    SG.st.render = render;
+    SG.tick(.04);
+    return SG.G.S.phase;
+  });
+  if (phase !== 'play') bad.push('킥오프 실패 '+phase);
+  await p.waitForTimeout(1200);
   await shot('app-play');
   const b1 = await p.evaluate(back),
     t1 = await p.evaluate(() => document.getElementById('panel').innerText.slice(0, 40));
   await shot('app-back');
+  await p.waitForTimeout(600);
   const b2 = await p.evaluate(back);
   await p.waitForTimeout(200);
   const h2 = await p.evaluate(() => document.getElementById('panel').hidden);

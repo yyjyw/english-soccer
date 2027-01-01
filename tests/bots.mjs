@@ -76,12 +76,12 @@ export function play({
   len = 90,
   hard = 0,
   seed = 1,
-  form,
+  form, ab,
   ev = null,
   look,
   varOk = 0.6,
 }) {
-  const S = newMatch({ level, len, hard, seed, ev, form }),
+  const S = newMatch({ level, len, hard, seed, ev, form, ab }),
     r = rng(seed * 7919 + 13),
     M = [{}, {}],
     X = { ask: [0, 0], ev: {}, near: 0, n: 0, frames: 0 };
