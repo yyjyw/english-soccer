@@ -2882,3 +2882,67 @@ body.touch .keys {
   .sides {gap:6px}
   .sides section {padding:6px;font-size:14px;gap:5px}
 }
+
+/* 4.0 경기 중 설정과 다시 보기 */
+#receive {
+  position:fixed; pointer-events:none; opacity:0; z-index:3;
+  padding:4px 10px; background:var(--ice); color:var(--night);
+  font:700 16px/1.25 var(--ti); border-radius:4px;
+}
+#panel:has(.timeOut) {
+  width:min(655px,96vw); bottom:50%; transform:translate(-50%,50%);
+  background:linear-gradient(145deg,#132c50fa,#041429fb);color:white;
+  border:1px solid #648eb857; padding:clamp(10px,3vh,22px);
+}
+.timeOut h2 {font-size:clamp(20px,5vh,30px)}
+.plan4 h3 {font-size:15px;color:var(--ice);margin:7px 0 4px}
+.choice4 {display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#panel .choice4 button, #panel .rewind, #panel .timeOut+.row .pick {
+  color:white; background:#20385a; padding:6px 4px; font-size:16px; font-weight:700;
+}
+#panel .choice4 button[aria-pressed=true] {background:#74edd7;color:#021837}
+.choice4 small {display:block;font-size:12px;font-weight:500}
+#panel .rewind {background:none;color:var(--hi);min-height:38px}
+.timeOut+.row {justify-content:stretch;gap:8px;margin-top:4px}
+.timeOut+.row button {flex:1}
+.timeOut+.row .go {font-size:20px}
+.sheetTitle:has(select) {grid-template-columns:auto 1fr auto auto}
+#prePlan {
+  color:var(--ice); background:#102745; border:1px solid #456883;
+  border-radius:6px; padding:7px 10px; font:600 15px/1.2 'IBM Plex Sans KR',sans-serif;
+}
+.wide #rp {
+  left:50%;right:auto;transform:translateX(-50%);width:min(790px,96vw);
+  bottom:calc(2.5% + var(--bo));background:#061529ee;border:1px solid #badcfc4a;
+  gap:6px;padding:6px;border-radius:10px;pointer-events:auto;touch-action:none;
+}
+#rp b {font-size:18px;background:none;color:var(--ice);padding:0 8px}
+#rp input {flex:1;min-width:70px;height:36px;accent-color:var(--hi);touch-action:none}
+#rp button {min-height:41px;padding:0 14px;font-size:15px;background:#213759}
+#rp #skip {background:var(--hi);color:#091932}
+.wide:has(#rp:not([hidden])) :is(.pad,#pause,.keys,#map,#gauge) {display:none}
+@media(max-width:670px){
+  #rp b {display:none}
+  #rp button {padding:0 9px;font-size:14px}
+  #prePlan {font-size:13px;padding:6px}
+}
+@media(max-width:500px){
+  #rp {flex-wrap:wrap}
+  #rp input {flex-basis:100%}
+  #rp button {flex:auto}
+  .sheetTitle:has(select) span {display:none}
+  .sheetTitle:has(select) {grid-template-columns:1fr auto auto}
+}
+@media(max-height:345px) { .plan4 small {display:none} }
+.bookTabs {display:flex;gap:6px;margin:10px 0 14px;position:sticky;top:0;background:#0e213e;z-index:1}
+.bookTabs button {flex:1;font-size:15px;font-weight:700;padding:4px}
+#panel .bookTabs [aria-pressed=true] {color:var(--night);background:var(--ice)}
+.bookRows article {display:flex;align-items:center;gap:9px;background:#12294a;padding:10px 12px;border-radius:8px;margin:6px 0;color:#bdd1e8}
+.bookRows strong,.bookRows b {color:#fff;font-size:18px}
+.bookRows small {color:var(--ice);font-weight:700}
+.bookRows article div {flex:1}
+.bookRows button {display:flex;align-items:center;justify-content:center;gap:4px;min-width:64px;padding:8px 12px;color:white}
+.bookRows button .ic {height:18px;width:18px}
+.bookRows .nowReading {background:#134953}
+.bookRows [data-quiz] {color:var(--hi)}
+@media(max-width:580px){.bookRows article{flex-wrap:wrap}.bookRows article div{flex-basis:85%}.bookRows button{flex:1}.bookTabs button{font-size:12px}.phead:has([data-x=book]) h2{font-size:16px}}

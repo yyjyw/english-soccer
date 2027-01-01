@@ -1,3 +1,4 @@
+import {tapMate,finishTap} from './touch.js';
 import {challenges,challengeStars,updateBest,listeningCards} from './matchday.js';
 import {allStages,current,makeClub,matchSetup,finishMatch,learn,migrateSave,applyStyle,questionLevel,AGES,setAge,STAGES} from './career.js';
 import {startLesson,demoInput,LESSON,createTracker,bonusText} from './lessons.js';
@@ -128,7 +129,32 @@ const isPk = () => set.mode === 'pk' || set.mode === 'pk1',
   solo = () => ['league', 'cup', 'pk1'].includes(set.mode),
   LEN = { t1: 60, t2: 90, t3: 150 },
   EASY = 3;
+const cameraChoices=[['auto','자동','공을 따라 확대'],['wide','넓게','패스할 곳 찾기'],['action','가까이','선수와 공 중심']];
+const tacticChoices=[['balanced','균형','공격과 수비를 고르게'],['press','압박','높이 올라가 공 빼앗기'],['counter','역습','수비 후 빠르게 전진']];
+const allowed=(choices,k)=>choices.some(([v])=>v===k);
+if(!allowed(cameraChoices,set.camera))set.camera='auto';
+if(!allowed(tacticChoices,set.tactic))set.tactic='balanced';
+const optionsBar=(id,choices)=>`<div class="choice4">${choices.map(([v,title,hint])=>
+  `<button type="button" data-choice="${id}" data-val="${v}" aria-pressed="${set[id]===v}">${title}<small>${hint}</small></button>`
+).join('')}</div>`;
+const planPanel=(camera=true)=>`<div class="plan4">${camera?'<h3>중계 카메라</h3>'+optionsBar('camera',cameraChoices):''}
+  ${G.ai&&G.kind!=='drill'&&G.kind!=='pk'?'<h3>별빛 축구단 전술</h3>'+optionsBar('tactic',tacticChoices):''}</div>`;
+$('panel').addEventListener('click',e=>{
+  const btn=e.target.closest('[data-choice]');
+  if(!btn||!G)return;
+  const {choice,val}=btn.dataset;
+  if(choice==='camera')st.setCamera(val);
+  else if(choice==='tactic')SIM.setTactic(G.S,val);
+  else return;
+  set[choice]=val;
+  for(const b of btn.parentElement.children)b.setAttribute('aria-pressed',String(b===btn));
+  keep();
+  SFX.tap();
+});
+
 function drawMenu() {
+  seg('s-camera','camera',cameraChoices);
+  seg('s-tactic','tactic',tacticChoices);
   seg('s-mode', 'mode', [
     ['league', '리그 도전', '혼자서 스무 팀과 차례로'],
     ['two', '둘이서 경기', '한 화면에서 실시간 대결'],
@@ -250,16 +276,17 @@ $('setok').onclick = () => {
   menuCam();
 };
 const TX = ['na', 'nb', 'ka', 'kb', 'words', 'ptext'],
-  CK = ['chaos', 'voice', 'snd', 'mus', 'auto', 'kosub'];
+  CK = ['tapPass','chaos', 'voice', 'snd', 'mus', 'auto', 'kosub'];
 for (const k of TX) if (set[k]) $(k).value = set[k];
 for (const k of CK) if (k in set) $(k).checked = set[k];
 function sync() {
   const d = new FormData($('f')),
     m = set.mode;
-  for (const k of ['age','mode', 'lg', 'hard', 'lev', 'n', 'pn']) set[k] = d.get(k) || set[k];
+  for (const k of ['camera','tactic','age','mode', 'lg', 'hard', 'lev', 'n', 'pn']) set[k] = d.get(k) || set[k];
   if(set.age!==set.career.age)set.career=setAge(set.career,set.age);
   for (const k of TX) set[k] = $(k).value;
   for (const k of CK) set[k] = $(k).checked;
+  st?.setCamera(set.camera);
   if(!set.voice)stopVoice();
   sound.set('music', set.mus);
   sound.set('sfx', set.snd);
@@ -1259,6 +1286,33 @@ document.querySelectorAll('.bt button').forEach((b) => {
 // 패스 단추: 공이 있을 때 짧게 누르면 패스, 0.22초 넘게 누르고 있으면 스루패스. 공이 없으면 누르자마자 선수 교체
 const LONG = 220,
   press = [null, null];
+const contacts = new Map();
+function canTap(){
+  return mode==='match' && G?.ai && G.kind!=='drill' && set.tapPass!==false &&
+    !paused && !busy && !rp && !aiming && $('panel').hidden && $('zone').hidden;
+}
+addEventListener('pointerdown',e=>{
+  if(!canTap() || e.button!==0 || !(e.target===$('cv') || e.target.closest('.joy')))return;
+  const S=G.S;
+  const k=tapMate(S,(x,y,z)=>st.CAM.screen(x,y,z),e.clientX,e.clientY);
+  if(k!=null)contacts.set(e.pointerId,{g:G,owner:S.ball.owner,targetK:k,x:e.clientX,y:e.clientY,time:performance.now()});
+},true);
+addEventListener('pointercancel',e=>contacts.delete(e.pointerId),true);
+addEventListener('pointerup',e=>{
+  const gesture=contacts.get(e.pointerId);
+  contacts.delete(e.pointerId);
+  if(!gesture || gesture.g!==G || !canTap())return;
+  const targetK=finishTap(gesture,e.clientX,e.clientY,performance.now(),G.S);
+  if(targetK==null)return;
+  G.tap={targetK,owner:gesture.owner};
+  const marker=$('receive');
+  marker.textContent=G.sq[0][targetK];
+  marker.style.left=e.clientX+'px';
+  marker.style.top=e.clientY+'px';
+  marker.getAnimations().forEach(a=>a.cancel());
+  marker.animate([{opacity:1,transform:'translate(-50%,-115%)'},{opacity:0,transform:'translate(-50%,-175%)'}],650);
+},true);
+
 const read = () => {
   const o = G?.S?.ball?.owner;
   maps().forEach((m, i) => {
@@ -1296,6 +1350,15 @@ const read = () => {
       .querySelector('[data-b=b]')
       .classList.toggle('long', press[i] != null && n - press[i] > 90);
     inp[i] = { x, z, a: edge[i].a, b: b && !thru, b2: thru, e: edge[i].e, c };
+    if(i===0 && G?.tap) {
+      if(G.tap.owner===o && !edge[i].a && !edge[i].e){
+        inp[i].targetK=G.tap.targetK;
+        inp[i].b=true;
+        inp[i].b2=false;
+        press[i]=null;
+      }
+      G.tap=null;
+    }
     edge[i] = {};
   });
   return inp;
@@ -1671,6 +1734,37 @@ const freeAll = () => {
   }
 };
 // done 이 있으면 경기 뒤 하이라이트, 없으면 골 직후 다시 보기
+const angles=['선수','골대','측면','상공','공 추적'];
+const speeds=[0,0.35,0.6,1,1.5];
+function replayControls(){
+  $('angle').textContent=rp.angle<0?'자동 시점':angles[rp.angle];
+  $('speed').textContent=rp.speed?'×'+rp.speed:'자동 속도';
+  $('freeze').textContent=rp.frozen?'재생':'정지';
+}
+$('angle').onclick=()=>{
+  if(!rp)return;
+  rp.angle=rp.angle===4?-1:rp.angle+1;
+  rp.cut=true;
+  replayControls();
+};
+$('speed').onclick=()=>{
+  if(!rp)return;
+  rp.speed=speeds[(speeds.indexOf(rp.speed)+1)%speeds.length];
+  replayControls();
+};
+$('freeze').onclick=()=>{
+  if(!rp)return;
+  rp.frozen=!rp.frozen;
+  replayControls();
+};
+$('seek').oninput=e=>{
+  if(!rp)return;
+  rp.i=Number(e.target.value);
+  rp.cut=true;
+  rp.frozen=true;
+  replayControls();
+};
+
 function startReplay(R = null, s = dir(G.S, G.S.scorer), done = null) {
   if (!R) {
     if (rec.length < 30) return false;
@@ -1681,6 +1775,10 @@ function startReplay(R = null, s = dir(G.S, G.S.scorer), done = null) {
   freeAll();
   G.cele = 0;
   $('lt').hidden = true;
+  Object.assign(rp,{frozen:false,angle:-1,speed:0,cut:true});
+  $('seek').max=R.length-1;
+  $('seek').value=0;
+  replayControls();
   $('rp').hidden = false;
   $('hud').classList.add('wide');
   if (!done) say('replay');
@@ -1703,8 +1801,9 @@ $('cv').addEventListener('pointerdown', () => rp && rp.i > 8 && endReplay());
 function replayStep(dt) {
   // 슛하기 전까지는 조금 빠르게, 슛 순간부터는 느리게
   const rec = rp.rec,
-    sp = rp.shot > 0 && rp.i < rp.shot - 12 ? 1.05 : 0.6;
+    sp = rp.frozen ? 0 : rp.speed || (rp.shot > 0 && rp.i < rp.shot - 12 ? 1.05 : 0.6);
   rp.i += dt * 30 * sp;
+  $('seek').value=Math.min(rec.length-1,Math.floor(rp.i));
   const i = Math.min(rec.length - 1, rp.i | 0),
     f = rec[i],
     g = rec[Math.min(rec.length - 1, i + 1)],
@@ -1728,18 +1827,19 @@ function replayStep(dt) {
     }),
   };
   snap(FS);
-  st.sync(FS, dt * sp, 1);
+  if(sp || rp.cut)st.sync(FS, Math.max(0.001,dt*sp), 1);
   const w = innerWidth > innerHeight,
     v = i / rec.length,
     hit = rp.shot > 0 ? rp.shot : rec.length * 0.6;
   if (st.CAM.replay)
     // 슛 전에는 옆줄에서, 찬 뒤에는 골마다 다른 카메라로
-    st.CAM.replay(i < hit - 8 ? 2 : [0, 1, 4, 3][(G.hl.length + (rp.side > 0 ? 1 : 0)) % 4], FS.ball, v, {
+    st.CAM.replay(rp.angle>=0 ? rp.angle : i < hit - 8 ? 2 : [0, 1, 4, 3][(G.hl.length + (rp.side > 0 ? 1 : 0)) % 4], FS.ball, v, {
       s: rp.s,
       side: rp.side,
       p: rp.shot > 0 ? rec[rp.shot].P[rec[rp.shot].b.shot.k] : null,
     });
   else st.CAM.watch(rp.s * (F.L - 3), 4.1, rp.side * Math.min(F.W + 0.6, 15), FS.ball, w ? 34 : 52);
+  if(rp.cut){st.CAM.cut();rp.cut=false;}
   if (rp.i >= rec.length + 6) endReplay();
 }
 /* 경기 뒤 하이라이트: 모아 둔 골을 차례로 보여 준다 */
@@ -2261,6 +2361,11 @@ const formSeg = (t) =>
     )
     .join('')}</div>`;
 $('panel').addEventListener('change', (e) => {
+  if(e.target.id==='prePlan'&&G){
+    set.tactic=SIM.setTactic(G.S,e.target.value);
+    keep();
+    return;
+  }
   const f = e.target.closest('[data-f]');
   if (!f || !G || !FORM[e.target.value]) return;
   const t = +f.dataset.f;
@@ -2284,6 +2389,7 @@ async function startMatch(duel = null) {
   sound.fast(1);
   G.S = newMatch({
     hard: hd(),
+    tactic: ai?set.tactic:'balanced',
     goals: duel ? (duel.id==='gold'?1:99) : goals,
     len: duel?.seconds || LEN[set.n] || 0,
     level: ai?match.level:['human','human'],
@@ -2309,12 +2415,12 @@ async function startMatch(duel = null) {
   st.CAM.cut();
   P(
     `<div class="matchsheet">
-        <div class="sheetTitle"><b>${ai?match.stage.title:'둘이서 경기'}</b><span>${ai?match.english.focus:'11 VS 11'}</span><button data-x="leave">닫기</button></div>
+        <div class="sheetTitle"><b>${ai?match.stage.title:'둘이서 경기'}</b><span>${ai?match.english.focus:'11 VS 11'}</span>${ai?`<select id="prePlan" aria-label="경기 전술">${tacticChoices.map(([id,title])=>`<option value="${id}" ${id===set.tactic?'selected':''}>${title}</option>`).join('')}</select>`:''}<button data-x="leave">닫기</button></div>
         <div class="sides">${[0,1].map(t=>`<section>
           <img src="${$(t?'cb':'ca').src}" alt=""><strong>${esc(G.name[t])}</strong>
           ${human(t)?`<select data-f="${t}" aria-label="${t+1}팀 포메이션">${Object.entries(FORM).map(([id,f])=>`<option value="${id}" ${id===G.S.form[t]?'selected':''}>${f.n} · ${f.ko}</option>`).join('')}</select>`:`<b>${FORM[G.S.form[t]].n}</b>`}
           ${board(t,G.S.form[t])}</section>`).join('')}</div>
-        <p>${ai?match.stage.club.tip:'슛을 누르면 영어 문제가 나와요.'} ${tall?'가로로 돌려 보세요.':'질주 중 짧게 패스한 뒤 방향을 놓고 다시 패스하면 원투 패스!'}</p>
+        <p>${ai?match.stage.club.tip:'슛을 누르면 영어 문제가 나와요.'} ${tall?'가로로 돌려 보세요.':ai&&set.tapPass!==false?'공을 가진 채 동료를 톡 누르면 패스!':'패스 버튼을 길게 누르면 스루패스!'}</p>
       </div>`,
     1,
   );
@@ -2337,6 +2443,8 @@ async function startMatch(duel = null) {
   say('off');
 }
 function begin() {
+  contacts.clear();
+  st.setCamera(set.camera);
   $('big').classList.remove('on');
   slow = 1;
   acc = 0;
@@ -2397,7 +2505,7 @@ async function halfTime() {
   await wait(1600);
   if (G !== g) return;
   P(
-    `<h2>하프타임 ${G.S.score[0]} : ${G.S.score[1]}</h2>${goalList()}${stats()}<div class="lu">${[0, 1]
+    `<h2>하프타임 ${G.S.score[0]} : ${G.S.score[1]}</h2>${planPanel(false)}${goalList()}${stats()}<div class="lu">${[0, 1]
       .filter(human)
       .map((t) => `<div>${tag(t)} <b>후반 포메이션</b>${board(t, G.S.form[t])}${formSeg(t)}</div>`)
       .join('')}</div><p>후반에는 진짜 축구처럼 진영을 바꿔, <b>반대쪽 골대로 공격합니다.</b></p>`,
@@ -2772,6 +2880,7 @@ function heroSync(dt) {
   if (pod != null && Math.random() < dt * 0.8) st.FX.confetti(0, 2, [TEAMCOL[pod], '#ffd54a', '#fff']);
 }
 function toMenu() {
+  contacts.clear();
   stopVoice();
   st.cine?.stop();
   st.charge?.(null);
@@ -2812,7 +2921,7 @@ const menuCam = () => {
 };
 addEventListener('resize', () => st && menuCam());
 $('pause').onclick = async () => {
-  if (!G || !$('panel').hidden || paused2) return;
+  if (!G || rp || !$('panel').hidden || paused2) return;
   const g = G,
     b = paused,
     z = !$('zone').hidden,
@@ -2823,12 +2932,31 @@ $('pause').onclick = async () => {
   try {
     stopVoice();
   } catch {}
-  P('<h2 style="margin-bottom:12px">잠시 멈춤</h2>');
+  const instant = mode==='match' && G.kind!=='drill' && !z && !busy && G.S.phase==='play' && rec.length>22;
+  let x;
+  do {
+    P(`<div class="timeOut"><h2>잠시 멈춤　${G.S.score.join(' : ')}</h2>${mode==='match'?planPanel():''}
+        ${instant?'<button class="rewind" data-x="review">↺　직전 장면 다시 보기</button>':''}</div>`);
   $('panel').insertAdjacentHTML(
     'beforeend',
     '<div class="row"><button class="go" data-x="r">이어서 하기</button><button class="pick sm" data-x="q">그만하고 처음으로</button></div>',
   );
-  const x = (await click('[data-x]')).dataset.x;
+    x = (await click('[data-x]')).dataset.x;
+    if(x==='review'){
+      const frames=rec.slice();
+      caption('');
+      hideP();
+      paused=false;
+      await new Promise(resolve=>startReplay(frames,dir(g.S,g.S.ball.last||0),resolve));
+      if(G!==g)return;
+      paused=true;
+      rec=frames;
+      snap(g.S);
+      draw(g.S,0.016);
+      st.CAM.match(g.S.ball.x,g.S.ball.z);
+      st.CAM.cut();
+    }
+  }while(x==='review');
   paused2 = false;
   if (G !== g) return;
   hideP();
@@ -2843,6 +2971,8 @@ $('pause').onclick = async () => {
 };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    contacts.clear();
+    if(rp) {rp.frozen=true;replayControls();}
     stopVoice();
     if (mode === 'match' && !paused && $('panel').hidden) $('pause').click();
     sound.hush(true);
@@ -3281,14 +3411,42 @@ function challengePanel() {
     startMatch(challenges[+b.dataset.duel]);
   });
 }
-async function listeningRoom(){
+// 리그 진도를 바꾸지 않고 전체 60문장을 골라 듣는다.
+async function phraseBook(tab=Math.floor((Number(set.lg)-1)/5)){
+  stopVoice();
+  const all=stages.flatMap(stage=>stage.english.talk.map(([en,ko])=>({en,ko,stage:stage.n})));
+  const pending=set.earMiss??={};
+  for(;;){
+    const rows=all.filter(item=>tab===4?pending[item.en]:Math.floor((item.stage-1)/5)===tab);
+    P(`<div class="phead"><h2>경기 영어 · 표현집</h2><button data-x="q">닫기</button></div>
+      <div class="bookTabs">${[0,1,2,3,4].map(i=>`<button data-season="${i}" aria-pressed="${i===tab}">${i===4?'복습 '+Object.keys(pending).length:(i+1)+'시즌'}</button>`).join('')}</div>
+      ${!set.voice?'<p>영어 중계 음성을 켜면 표현을 들을 수 있어요.</p>':''}
+      <div class="bookRows">${rows.map((item,i)=>`<article>
+       <small>${item.stage}판</small><div><b lang="en">${esc(item.en)}</b><br>${esc(item.ko)}</div>
+       ${set.voice?`<button data-read="${i}" aria-label="${esc(item.en)} 듣기">${V.icon('ear')} 듣기</button><button data-slower="${i}">천천히</button>`:''}
+       <button data-quiz="${item.stage}">도전</button></article>`).join('')||'<p>듣기 문제에서 틀린 표현이 여기에 모여요.</p>'}</div>`,1);
+    for(;;){
+      const b=await click('[data-season],[data-quiz],[data-read],[data-slower],[data-x]');
+      const d=b.dataset;
+      if(d.x){hideP();toMenu();return;}
+      if(d.season!=null){tab=Number(d.season);stopVoice();break;}
+      if(d.quiz)return listeningRoom(d.quiz);
+      const item=rows[Number(d.read??d.slower)];
+      $('panel').querySelector('.nowReading')?.classList.remove('nowReading');
+      b.closest('article').classList.add('nowReading');
+      speak(item.en,d.read!=null?0.95:0.68);
+    }
+  }
+}
+async function listeningRoom(key=set.lg){
   $('menu').hidden=true;
-  const records=set.earStars??={}, key=set.lg, cards=listeningCards(match.english.talk,shuf);
+  const records=set.earStars??={}, stage=stages[Number(key)-1], cards=listeningCards(stage.english.talk,shuf);
+  const pending=set.earMiss??={};
   let points=0;
   const leave=()=>{stopVoice(); hideP(); toMenu();};
   for(const [i,c] of cards.entries()){
-    P(`<div class="phead"><h2>경기 영어 · ${i+1} / ${cards.length}</h2><button data-x="q">닫기</button></div>
-    <div class="ear"><small>${match.stage.title} · 맞힌 표현 ${points}개</small>
+    P(`<div class="phead"><h2>${key}판 · 경기 영어 ${i+1} / ${cards.length}</h2><button data-x="book">표현집 60</button><button data-x="q">닫기</button></div>
+    <div class="ear"><small>${stage.title} · 맞힌 표현 ${points}개</small>
     <h2 id="phrase" lang="en">${set.voice?'듣고 뜻을 골라요':esc(c.en)}</h2>
     <div class="row">${set.voice?'<button data-x="repeat">다시 듣기</button><button data-x="slow">천천히</button><button data-x="text">영어 보기</button>':''}</div>
     <div class="ears">${c.choices.map((v,n)=>`<button data-answer="${n}">${esc(v)}</button>`).join('')}</div>
@@ -3299,13 +3457,16 @@ async function listeningRoom(){
       const b=await click('[data-x],[data-answer]');
       const x=b.dataset.x;
       if(x==='q')return leave();
+      if(x==='book')return phraseBook(Math.floor((Number(key)-1)/5));
       if(x==='next')break;
       if(x==='repeat'||x==='slow'){speak(c.en,x==='slow'?0.68:0.91);continue;}
       $('phrase').textContent=c.en;
       if(x==='text'||done)continue;
       done=true;
       const ok=c.choices[+b.dataset.answer]===c.ko;
-      if(ok){points++; SFX.ok();}else SFX.no();
+      if(ok){points++; delete pending[c.en]; SFX.ok();}
+      else {pending[c.en]=true; SFX.no();}
+      keep();
       for(const choice of $('panel').querySelectorAll('[data-answer]')){
         choice.disabled=true;
         if(choice.textContent===c.ko)choice.classList.add('correct');
@@ -3320,9 +3481,10 @@ async function listeningRoom(){
   if(earned)SFX.badge();
   P(`<div class="ear"><h2>경기 영어 · ${points} / 3</h2><p>최고 기록 ${records[key]} / 3 · 훈련 점수 +${earned}</p>
      ${cards.map(c=>`<p><b lang="en">${esc(c.en)}</b>　${esc(c.ko)}</p>`).join('')}
-     <div class="row"><button data-x="again">한 번 더</button><button class="go" data-x="q">처음으로</button></div></div>`,1);
-  const again=(await click('[data-x]')).dataset.x==='again';
-  if(again)return listeningRoom();
+     <div class="row"><button data-x="again">한 번 더</button><button data-x="review">틀린 표현 복습</button><button class="go" data-x="q">처음으로</button></div></div>`,1);
+  const action=(await click('[data-x]')).dataset.x;
+  if(action==='review')return phraseBook(4);
+  if(action==='again')return listeningRoom(key);
   leave();
 }
 
@@ -3746,6 +3908,7 @@ self.onAndroidBack = self.appBack = () => {
 drawMenu();
 try {
   st = await createStage($('cv'), (v) => ($('bar').style.width = v * 100 + '%'));
+  st.setCamera(set.camera);
   $('load').hidden = true;
   $('menu').hidden = false;
   toMenu();

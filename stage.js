@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { F, SPOT, N as TEAM } from './sim.js';
 import * as People from './people.js';
 import { drive } from './anim.js';
+import { cameraMode, createMatchFramer } from './match-camera.js';
 import { buildArena, buildCrowd, envScene } from './arena.js';
 import { CLUBS, gkKit } from './clubs.js';
 import { makePost } from './post.js';
@@ -998,39 +999,22 @@ export async function createStage(cv, onProgress = () => {}) {
   // 중계 카메라가 쓰는 공의 위치와 부드러운 속도
   const bv = V(0, 0, 0),
     bs = V(0, 0, 0);
-  let live = 0,
-    zoom = 1,
+  const framer = createMatchFramer(), stillBall = V(0, BR, 0), zeroVelocity = V(0, 0, 0);
+  let live = null,
+    cameraChoice = 'auto',
     rN = null,
     rT = -9;
   const CAM = {
     /* 중계 화면. 공이 갈 곳을 스스로 내다보므로 공의 위치만 넘기면 된다. zm 은 1보다 작을수록 가깝다 */
     match(x, z, zm = 1) {
-      const a = W / H,
-        v = a < 1;
-      let y = 0;
-      if (live && abs(x - bv.x) < 3.8 && abs(z - bv.z) < 3.8) {
-        const sp = hypot(bs.x, bs.z);
-        x = bv.x + max(-7, min(7, bs.x * 0.42));
-        z = bv.z + max(-3, min(3, bs.z * 0.3));
-        y = min(3, max(0, bv.y - 1) * 0.35);
-        // 길게 차면 조금 넓게, 골대 앞에서는 조금 가깝게
-        zoom =
-          1 + min(0.13, max(0, sp - 13) * 0.009) + min(0.08, bv.y * 0.012) - 0.09 * max(0, min(1, (abs(x) - F.L * 0.55) / 9));
-      } else zoom = 1;
-      const f = v ? 46 : 27,
-        D = (v ? 27 : max(1, 1.62 / a) * 30.3) * zm * zoom,
-        hw = D * Math.tan((f * PI) / 360) * a,
-        lim = max(0, F.L + 4.2 - hw),
-        cx = max(-lim, min(lim, x * 0.97)),
-        cz = max(-F.W * 0.62, min(F.W * 0.55, z * 0.72 - 0.8));
-      hand = 0.35;
-      lag = 0.5;
-      deepT = 0.22;
-      // 중계석에서 공을 따라 회전하되 골대가 화면 가장자리에서 잘리지 않게 한다.
-      const pan = v ? 0 : cx * 0.18;
-      tp.set(cx - pan, D * 0.465 + 0.6, cz * 0.88 + D * 0.885);
-      tl.set(cx, 0.6 + y, cz);
-      fovT = f;
+      const track = live && abs(x - bv.x) <= 4.1 && abs(z - bv.z) < 4,
+        f = framer(cameraChoice, W / H, track ? live : null, track ? bv : stillBall.set(x, BR, z), track ? bs : zeroVelocity, zm);
+      hand = cameraChoice === 'wide' ? 0.08 : 0.25;
+      lag = f.lag;
+      deepT = cameraChoice === 'action' ? 0.33 : 0.15;
+      tp.set(f.px, f.py, f.pz);
+      tl.set(f.x, f.y, f.z);
+      fovT = f.fov;
     },
     /* 골 다시 보기. n: 0 찬 선수 뒤, 1 골대 뒤, 2 옆줄에서 따라가기, 3 높은 곳에서 내려오기, 4 공 뒤 쫓기
        b 공, u 진행(0~1), s 골대 방향(±1), side 카메라가 설 옆줄(±1), p 찬 선수 자리. 번호가 바뀌면 저절로 장면이 끊겨 넘어간다 */
@@ -1643,6 +1627,13 @@ export async function createStage(cv, onProgress = () => {}) {
     get light() {
       return lv;
     },
+    setCamera(mode) {
+      cameraChoice = cameraMode(mode);
+      return cameraChoice;
+    },
+    get cameraMode() {
+      return cameraChoice;
+    },
     get tier() {
       return auto ? 'auto' : tier;
     },
@@ -1784,7 +1775,7 @@ export async function createStage(cv, onProgress = () => {}) {
         }
       }
       bv.set(bx, by, bz);
-      live = S.phase === 'play' || S.phase === 'kick' ? 1 : 0;
+      live = S.phase === 'play' || S.phase === 'kick' ? S : null;
       if (cine.auto && S.events && B0.shot && B0.shot !== cine.shot && KIND[B0.shot.kind] > 1) cine.want = 1;
       let touch = null;
       const b = S.ball,

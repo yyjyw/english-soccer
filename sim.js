@@ -185,9 +185,21 @@ for (const [a, b] of [
 ])
   Object.defineProperty(FORM, a, { value: FORM[b] });
 const AB = { sp: 3, sh: 3, ps: 3, df: 3 };
+// 경기 도중에도 위치, 공, 체력은 유지하고 다음 걸음에만 새 역할을 배정한다.
+export function setTactic(S, tactic) {
+  const next = tactic === 'press' || tactic === 'counter' ? tactic : 'balanced';
+  if (S.tactic !== next) {
+    S.tactic = next;
+    const g = S.plan[0];
+    g.t = 0;
+    g.x = g.press = null;
+  }
+  return next;
+}
 /* len: 한 반의 길이(초), 0 이면 시계 없이 goals 골을 먼저 넣는 쪽이 이긴다. level: 'human' 또는 'L1'~'L6' */
 export function newMatch({
   goals = 99,
+  tactic = 'balanced',
   len = 0,
   level = ['human', 'human'],
   form = ['4-4-2', '4-4-2'],
@@ -311,6 +323,7 @@ export function newMatch({
         ab: { ...AB, ...(ab[t]?.[i] || {}) },
         n: { goal: 0, assist: 0, save: 0, tackle: 0, shot: 0, skill: 0 },
       });
+  setTactic(S, tactic);
   S.T = 0;
   S.next = [5, 5];
   S.first = seed & 1;
@@ -532,13 +545,14 @@ const inBox = (S, t, x, z, e = 0) => x * dir(S, t) > F.L - BOX[0] - e && abs(z) 
 /* ── 패스 ── */
 const need = (v0, d) => (FR * d < v0 * 0.96 ? -log(1 - (FR * d) / v0) / FR : 3); // 구르는 공이 d 미터 가는 시간
 /* 줄 동료와 줄 곳을 고른다. ix,iz 는 누른 방향(없으면 몸 방향), thru 는 빈 뒷공간으로 */
-const pick = (S, p, ix, iz, { thru = false, cross = false, ai = false } = {}) => {
+const pick = (S, p, ix, iz, { thru = false, cross = false, ai = false, targetK } = {}) => {
+  const target = Number.isInteger(targetK) && !thru && !cross && !ai ? S.P[targetK] : null;
   const s = dir(S, p.t),
     l = hyp(ix, iz),
     ez = easy(S, p.t),
     fx = l > 0.2 ? ix / l : ai || !p.i ? s : sin(p.face),
     fz = l > 0.2 ? iz / l : ai || !p.i ? 0 : cos(p.face);
-  let best = null;
+  let best = null, giveBack = null;
   for (const q of S.P) {
     if (q.t !== p.t || q === p || !q.i || q.off || q.stun) continue;
     let x = q.x,
@@ -562,7 +576,7 @@ const pick = (S, p, ix, iz, { thru = false, cross = false, ai = false } = {}) =>
     const dx = x - p.x,
       dz = z - p.z,
       d = hyp(dx, dz) || 1;
-    if (d < 3 && !thru) continue;
+    if (d < 3 && !thru && (q !== target || d < 1.2)) continue;
     let open = 7;
     for (const o of S.P)
       if (o.t !== p.t && !o.off) {
@@ -578,12 +592,14 @@ const pick = (S, p, ix, iz, { thru = false, cross = false, ai = false } = {}) =>
           max(0, d - 18) * 0.06 -
           max(0, 6 - d) * 0.12 +
           (thru ? x * s * 0.03 : 0);
+    // 직접 누른 동료에게도 움직임을 예측해 발 앞으로 주고 막힌 길은 띄운다.
+    if (q === target) return { q, x, z, sc, open, d, thru };
     // 질주 패스 뒤 방향키를 놓고 짧게 누르면 열린 길로만 되돌려 준다.
     if (!ai && !thru && l < 0.2 && open > 0.65 && d < 24 && S.pass?.runner === q.k && S.pass.to === p.k && q.rn > 0)
-      return { q, x, z, sc, open, d, thru };
+      giveBack = { q, x, z, sc, open, d, thru };
     if (!best || sc > best.sc) best = { q, x, z, sc, open, d, thru };
   }
-  return best;
+  return giveBack || best;
 };
 /* 고른 곳으로 찬다. 길이 막혔거나 아주 멀면 띄운다 */
 const send = (S, p, B, { cross = false, one = false, overlap = false } = {}) => {
@@ -654,8 +670,8 @@ const send = (S, p, B, { cross = false, one = false, overlap = false } = {}) => 
   emit(S, e);
 };
 /* 패스 단추. cross 면 골문 앞 동료의 머리로, thru 면 뒷공간으로 */
-function pass(S, p, ix, iz, { cross = false, thru = false, one = false, overlap = false } = {}) {
-  const B = (thru && pick(S, p, ix, iz, { thru: true })) || pick(S, p, ix, iz, { cross });
+function pass(S, p, ix, iz, { cross = false, thru = false, one = false, overlap = false, targetK } = {}) {
+  const B = (thru && pick(S, p, ix, iz, { thru: true })) || pick(S, p, ix, iz, { cross, targetK });
   if (!B) return false;
   send(S, p, B, { cross, one, overlap });
   return true;
@@ -966,10 +982,18 @@ function plan(S, t) {
   let eLine = 6;
   for (const q of E) eLine = max(eLine, q.x * s);
   if (g.x == null) g.front = g.wide = g.shift = null;
-  const back = ease('x', att ? clamp(bx - 15, -26, 6) : clamp(bx - 10, -F.L + 7.5, -5)),
-    front = ease('front', att ? clamp(max(bx + 11, min(eLine, bx + 17)), -4, F.L - 7) : clamp(bx + 11, -15, o && !o.i ? 8 : 14)),
-    wide = ease('wide', att ? 1.06 + ((L.wide ?? 0.5) - 0.5) * 0.48 : 0.66),
-    shift = ease('shift', b.z * (att ? 0.12 : 0.36));
+  // 전방 압박은 라인 간격을 좁히고, 역습은 중앙을 두텁게 지킨 뒤 양쪽으로 펼친다.
+  const pressing = !t && S.tactic === 'press' && !S.sp,
+    counter = !t && S.tactic === 'counter' && !S.sp,
+    breaking = counter && att && S.run[t] > 0 && bx < F.L - 12,
+    line = pressing ? 4 : counter ? -5 : 0,
+    back = ease('x', att ? clamp(bx - 15 + line, -26, 6 + line) : clamp(bx - 10 + line, -F.L + 7.5, -5 + line)),
+    front = ease('front', att
+      ? clamp(max(bx + 11, min(eLine, bx + 17)) + (breaking ? 7 : 0), -4, F.L - 7)
+      : clamp(bx + 11 + line, -15, o && !o.i ? 8 : 14 + line)),
+    spacing = 1.06 + ((L.wide ?? 0.5) - 0.5) * 0.48,
+    wide = ease('wide', att ? spacing + (pressing ? -0.13 : counter ? 0.14 : 0) : counter ? 0.56 : pressing ? 0.72 : 0.66),
+    shift = ease('shift', b.z * (att ? 0.12 : pressing ? 0.48 : counter ? 0.25 : 0.36));
   // 대형 기준 자리
   for (const p of U) {
     const [, lane, h] = slot(S, p);
@@ -1003,6 +1027,27 @@ function plan(S, t) {
     let runs = 0,
       post = 0;
     for (const p of U) if (p.rn > 0) runs++;
+    // 공을 되찾으면 한 명은 골문으로, 한 명은 반대쪽으로 침투한다.
+    // 지정된 원투·스루패스 주자와 수비수는 그대로 둔다.
+    if (breaking && o?.i && !wideBall) {
+      for (const central of [true, false]) {
+        if (runs >= 2) break;
+        let runner = null, best = -Infinity;
+        for (const q of U) {
+          if (q === o || q.stun || q.fix || q.rn || q.rt > S.T || q.sta <= 0.35) continue;
+          const [, lane, h] = slot(S, q);
+          if (h < 0.5 || (abs(lane) < 7) !== central || q.x * s < bx - 9 || q.x * s > F.L - 7) continue;
+          const score = h * 10 + q.sta * 3 + q.x * s * 0.15 - (lane * side > 0 ? 3 : 0);
+          if (score > best) ((best = score), (runner = q));
+        }
+        if (runner) {
+          runner.rn = 2.2;
+          runner.rt = S.T + 4;
+          runner.rz = central ? -side * 3 : sign(slot(S, runner)[1]) * (F.W - 7);
+          runs++;
+        }
+      }
+    }
     for (const p of U) {
       if (p === o || p.job === 'ball') continue;
       const [, lane, h, role] = slot(S, p),
@@ -1044,7 +1089,7 @@ function plan(S, t) {
       let x = p.bx,
         z = p.bz;
       // 공 가까운 쪽 풀백은 바깥으로 겹쳐 올라간다
-      if (role === 'D' && abs(lane) > 12 && lane * b.z > 0 && bx > 2) x = min(bx + 3, F.L - 9);
+      if (!counter && role === 'D' && abs(lane) > 12 && lane * b.z > 0 && bx > (pressing ? -6 : 2)) x = min(bx + 3, F.L - 9);
       // 근처의 빈 곳을 찾아 벌려 준다
       const D = hyp(x - bx, z - b.z);
       if (D < 30 && h > 0.1) {
@@ -1097,17 +1142,22 @@ function plan(S, t) {
       pz = o.z + o.vz * 0.35;
     for (const p of U) {
       if (p.stun) continue;
-      const d = hyp(p.x * s - px, p.z - pz) + (p.x * s > o.x * s + 0.5 ? 3 : 0) - (p === g.press ? 2 : 0);
+      const tired = pressing ? max(0, 0.4 - p.sta) * 12 : 0,
+        d = hyp(p.x * s - px, p.z - pz) + (p.x * s > o.x * s + 0.5 ? 3 : 0) - (p === g.press ? 2 : 0) + tired;
       if (d < m) ((m2 = m), (c2 = c), (m = d), (c = p));
       else if (d < m2) ((m2 = d), (c2 = p));
     }
     g.press = c;
     if (c) c.job = 'press';
     // 뒤를 받치는 선수: 공과 우리 골문 사이. 강한 팀과 막판에는 두 번째 선수도 붙는다
-    if (c2 && m2 < 16) {
+    if (pressing && c2 && c2.sta > 0.25 && m2 < 19 && bx > -F.L + 12) {
+      // 두 번째 압박자는 공에 달려들지 않고 안쪽 패스 길을 끊는다.
+      const inside = abs(b.z) > 3 ? -sign(b.z) : c && c.z > b.z ? -1 : 1;
+      set(c2, bx - 2.2 + o.vx * s * 0.24, b.z + 2.4 * inside + o.vz * 0.24, 'trap');
+    } else if (c2 && m2 < 16) {
       const tight = (L.press && bx < 4) || S.late,
         gz = -b.z * 0.25,
-        d = tight ? 3.2 : 5.5,
+        d = counter && bx > -F.L + 12 ? 7 : tight ? 3.2 : 5.5,
         l = hyp(-F.L - bx, gz) || 1;
       set(c2, bx + ((-F.L - bx) / l) * d, b.z + (gz / l) * d + (c && c.z > b.z ? -1.4 : 1.4), 'cover');
     }
@@ -1486,6 +1536,10 @@ function human(S, p, inp, has, o, dt) {
     // 쉬움: 스틱을 놓으면 알아서 수비한다
     const r = brain(S, p, dt);
     if (r) ((wx = r[0] * 0.9), (wz = r[1] * 0.9));
+    if (!p.t && S.tactic === 'press' && p.want && p.sta > 0.35 && (p.job === 'press' || p.job === 'trap')) {
+      p.run = true;
+      if (!S.hot[p.t]) p.sta -= dt / 6;
+    }
   }
   if (inp.c && l > 0.3 && p.sta > 0) {
     p.run = true;
@@ -1525,8 +1579,8 @@ function human(S, p, inp, has, o, dt) {
     else if (!p.cool && !p.slide) lunge(S, p);
   }
   if (inp.b || inp.b2) {
-    if (has) pass(S, p, ix, iz, { thru: !!inp.b2, overlap: !!inp.c });
-    else if (mine) p.buf = { n: inp.b2 ? 'b2' : 'b', t: 1.1, x: ix, z: iz };
+    if (has) pass(S, p, ix, iz, { thru: !!inp.b2, overlap: !!inp.c, targetK: inp.targetK });
+    else if (mine) p.buf = { n: inp.b2 ? 'b2' : 'b', t: 1.1, x: ix, z: iz, targetK: inp.targetK, overlap: !!inp.c };
     else {
       let c = null,
         cd = 1e9;
@@ -1817,7 +1871,7 @@ function collect(S) {
   // 원터치
   if (buf && p.human) {
     if (buf.n === 'a') return wantShot(S, p, buf.z);
-    pass(S, p, buf.x, buf.z, { thru: buf.n === 'b2', one: true });
+    pass(S, p, buf.x, buf.z, { thru: buf.n === 'b2', one: true, targetK: buf.targetK, overlap: buf.overlap });
   } else if (!p.human && !hum(S, p.t) && same && !S.calm && rnd(S) < 0.12 + S.L[p.t].u * 0.25) {
     const B = pick(S, p, 0, 0, { ai: true });
     if (B && B.open > 2.2 && (B.x - p.x) * dir(S, p.t) > 2) send(S, p, B, { one: true });
@@ -2179,13 +2233,14 @@ function brain(S, p, dt) {
       else lunge(S, p);
     }
     // 느슨한 팀은 달려들지 않고 앞을 막고 물러난다. 상대 진영 깊은 곳에서도 마찬가지
-    const lax = ai ? clamp(0.62 - L.u, 0, 0.5) * 4.5 + (X > 16 ? (L.press ? 0.6 : 2.5) : 0) : 0,
+    const contain = !p.t && S.tactic === 'counter' && X > -9,
+      lax = contain ? 2.2 : ai ? clamp(0.62 - L.u, 0, 0.5) * 4.5 + (X > 16 ? (L.press ? 0.6 : 2.5) : 0) : 0,
       gx = -F.L * s - o.x,
       l = hyp(gx, o.z) || 1,
       gap = bh ? -1 : 0.8 + lax,
       x = o.x + (bh ? sin(o.face) * 1.6 : (gx / l) * gap) + o.vx * 0.2,
       z = o.z + (bh ? cos(o.face) * 1.6 : (-o.z / l) * gap) + o.vz * 0.2;
-    p.want = hyp(x - p.x, z - p.z) > (ai && L.u < 0.45 ? 4.5 : 2);
+    p.want = hyp(x - p.x, z - p.z) > (contain ? 7 : ai && L.u < 0.45 ? 4.5 : 2);
     return go(p, x, z, 1, 0.15);
   }
   // 프리킥을 찰 때까지 벽과 공격수는 자리를 지킨다
@@ -2196,7 +2251,8 @@ function brain(S, p, dt) {
   p.rest = d < 0.7;
   if (p.rest) return [0, 0];
   const back = (p.x - p.tx) * s > 6 && o && o.t !== p.t;
-  p.want = (p.job === 'run' && d > 3) || (p.rn > 0 && d > 2) || (back && d > 8) || (p.job === 'cover' && d > 6);
+  p.want = (p.job === 'run' && d > 3) || (p.rn > 0 && d > 2) || (back && d > 8) ||
+    (p.job === 'cover' && d > 6) || (p.job === 'trap' && d > 2);
   return go(p, p.tx, p.tz, p.want || p.job === 'run' ? 1 : clamp(0.28 + d * 0.085, 0.34, 0.95), 0.5);
 }
 /* 승부차기 한 번의 결과. 칸은 왼쪽 0, 가운데 1, 오른쪽 2, 아랫줄은 +3 */

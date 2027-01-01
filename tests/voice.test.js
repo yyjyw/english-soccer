@@ -1,9 +1,10 @@
+import { englishAt } from '../career.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
 import { narrate, stopVoice } from '../voice.js';
 
-test('중계 30개와 기기 읽어 주기 전환, 취소와 오류 처리', async () => {
+test('중계 30개, 경기 영어 60개와 기기 읽어 주기 전환, 취소와 오류 처리', async () => {
   let clip, line, caption = { hidden: true };
   const levels = [];
   const mix = on => levels.push(on);
@@ -26,7 +27,7 @@ test('중계 30개와 기기 읽어 주기 전환, 취소와 오류 처리', asy
   globalThis.SpeechSynthesisUtterance = class {
     constructor(text) { this.text = text; }
   };
-  for (let i=0; i<30; i++) assert.ok(statSync(new URL('../assets/audio/' + i + '.mp3',import.meta.url)).size > 1024);
+  for (let i=0; i<90; i++) assert.ok(statSync(new URL('../assets/audio/' + i + '.mp3',import.meta.url)).size > 1024);
   narrate('And we’re off!',1,mix);
   assert.ok(clip.file.endsWith('/0.mp3'));
   const first = clip;
@@ -50,5 +51,11 @@ test('중계 30개와 기기 읽어 주기 전환, 취소와 오류 처리', asy
   assert.ok(clip.file.endsWith('/29.mp3'));
   stopVoice();
   assert.ok(clip.stopped);
+  for(let n=1;n<=20;n++)for(const [index,[text]] of englishAt(n).talk.entries()){
+    narrate(text,.68,mix);
+    assert.ok(clip.file.endsWith('/'+(30+3*(n-1)+index)+'.mp3'),text);
+    assert.equal(clip.playbackRate,.68);
+    clip.onended();
+  }
   assert.equal(levels.at(-1),false);
 });

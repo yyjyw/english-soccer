@@ -1,3 +1,4 @@
+import { englishAt, STAGES } from './career.js';
 // 녹음과 기기 읽어 주기를 한 번에 한 문장만 재생한다.
 // 낱말 경계를 보존해 "a goal"과 "ago Al" 같은 다른 문장을 같은 녹음으로 읽지 않는다.
 const phrases = [
@@ -7,6 +8,7 @@ const phrases = [
   'Power shot!', 'Legend shot!', 'What a tackle!', 'Corner kick!', 'Free kick!', 'Half time!',
   'The second half begins!', 'Starlight wins!', 'Goal!', 'What a finish!', 'Keep going!', 'The crowd goes wild!',
 ];
+phrases.push(...Array.from({length:STAGES},(_,i)=>englishAt(i+1).talk.map(pair=>pair[0])).flat());
 const normalize = (s) => s.toLowerCase().replace(/[’']/g, '').replace(/[.!?,:;]+/g, ' ').trim().replace(/\s+/g, ' ');
 const recordings = new Map(phrases.map((s, i) => [normalize(s), './assets/audio/' + i + '.mp3']));
 let active = null;
@@ -69,7 +71,7 @@ export function narrate(text, rate = 1, duck = () => {}) {
     const clip = turn.audio = new Audio(source);
     clip.onended = turn.end;
     clip.onerror = synth;
-    clip.playbackRate = Math.max(0.85, pace);
+    clip.playbackRate = pace;
     clip.preservesPitch = true;
     clip.play().catch(synth);
   } catch {

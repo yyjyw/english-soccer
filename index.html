@@ -65,9 +65,16 @@
             <div class="seg" id="s-n"></div>
           </fieldset>
           <fieldset>
+            <legend>중계 카메라</legend><div class="seg" id="s-camera"></div>
+          </fieldset>
+          <fieldset>
+            <legend>혼자 하기 전술</legend><div class="seg" id="s-tactic"></div>
+          </fieldset>
+          <fieldset>
             <legend>소리와 도움</legend>
             <div class="seg">
-              <label><input type="checkbox" id="snd" checked /><span>효과음</span></label
+              <label><input type="checkbox" id="tapPass" checked /><span>동료 터치 패스</span></label>
+              <label><input type="checkbox" id="snd"  checked /><span>효과음</span></label
               ><label><input type="checkbox" id="mus" checked /><span>음악</span></label
               ><label><input type="checkbox" id="voice" checked /><span>영어 중계 음성</span></label
               ><label><input type="checkbox" id="auto" checked /><span>문제 읽어 주기</span></label
@@ -119,7 +126,13 @@
       <div id="goal" hidden></div>
       <div id="lt" hidden></div>
       <div id="gauge" hidden aria-hidden="true"><div><i></i></div><span></span></div>
-      <div id="rp" hidden><b lang="en">REPLAY</b><button id="skip">넘기기</button></div>
+      <div id="receive" aria-hidden="true"></div>
+      <div id="rp" hidden>
+        <b lang="en">REPLAY</b>
+        <input aria-label="다시 보기 위치" id="seek" type="range" min="0" max="1" value="0" />
+        <button id="freeze">정지</button><button id="angle">자동 시점</button>
+        <button id="speed">자동 속도</button><button id="skip">넘기기</button>
+      </div>
       <div class="nm p0" id="nm0" aria-hidden="true"></div>
       <div class="nm p1" id="nm1" aria-hidden="true"></div>
       <canvas id="map" width="296" height="176" aria-hidden="true"></canvas>

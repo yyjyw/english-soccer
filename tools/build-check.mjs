@@ -76,6 +76,32 @@ try {
   const b0 = await p.evaluate(back);
   console.log('첫 화면에서 뒤로 가기', b0, '(false 면 앱 끝내기 안내)');
   if (b0 !== false) bad.push('첫 화면에서 뒤로 가기로 앱을 끝낼 수 없음');
+  // 경기 영어는 기기 음성이 없는 환경에서도 오프라인 녹음으로 재생되어야 한다.
+  await p.evaluate(()=>{
+    window.clips=[];
+    const original=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=function() {
+      this.addEventListener('playing',()=>clips.push([this.src,this.playbackRate]),{once:true});
+      return original.call(this);
+    };
+  });
+  const tap=async selector=>{
+    await p.locator(selector).first().tap({timeout:12000});
+    await p.waitForTimeout(250);
+  };
+  await tap('[data-m=ear]');
+  await tap('[data-x=book]');
+  await tap('[data-season="3"]');
+  await tap('[data-slower="0"]');
+  await p.waitForTimeout(750);
+  await shot('app-book');
+  const shelf=await p.evaluate(()=>[document.querySelectorAll('.bookRows article').length,
+    clips.some(([url,rate])=>url.endsWith('/75.mp3')&&rate<.75)]);
+  console.log('시즌 4 표현 수와 저속 재생',shelf);
+  if(shelf[0]!==15 || !shelf[1])bad.push('시즌 4 표현집 또는 슬로 재생 실패');
+  await tap('[data-quiz="16"]');
+  if(await p.evaluate(()=>SG.set.lg!=='1'))bad.push('미리 듣기가 리그 진도를 바꿈');
+  await tap('[data-x=q]');
   await p.evaluate(() => document.querySelector('#play')?.click());
   await p.waitForFunction(() => !document.getElementById('hud').hidden, null, { timeout: 120000 });
   await shot('app-lineup');
@@ -105,12 +131,40 @@ try {
   await shot('app-play');
   const b1 = await p.evaluate(back),
     t1 = await p.evaluate(() => document.getElementById('panel').innerText.slice(0, 40));
+  await tap('[data-val=wide]');
+  await tap('[data-val=counter]');
   await shot('app-back');
+  if(await p.evaluate(()=>SG.G.S.tactic!=='counter'||SG.st.cameraMode!=='wide'))bad.push('전술 또는 시점 변경 실패');
   await p.waitForTimeout(600);
   const b2 = await p.evaluate(back);
   await p.waitForTimeout(200);
   const h2 = await p.evaluate(() => document.getElementById('panel').hidden);
   console.log('경기에서 뒤로 가기', b1, JSON.stringify(t1), '/ 다시 뒤로 가기', b2, h2 ? '(이어서 함)' : '(멈춤 화면이 안 닫힘)');
+  // 가상의 손가락으로 공을 가진 선수 옆 동료를 직접 선택한다.
+  const teammate=await p.evaluate(()=>{
+    const S=SG.G.S;
+    const mate=S.P.find(q=>{
+      if(q.t || !q.i || q.i===9 || q.off || q.stun>0) return false;
+      const v=SG.st.CAM.screen(q.x,1.2,q.z);
+      if(!v || v[0]<30||v[0]>innerWidth-220||v[1]<90||v[1]>innerHeight-100)return false;
+      return Math.hypot(q.x-S.P[9].x,q.z-S.P[9].z)>3;
+    });
+    if(!mate)return null;
+    S.ball.owner=9;S.ball.last=0;S.ctrl[0]=9;S.ball.x=S.P[9].x;S.ball.z=S.P[9].z;
+    S.P[9].cool=0;S.P[9].stun=0;S.P[9].fix=0;
+    return [mate.k,...SG.st.CAM.screen(mate.x,1.2,mate.z)];
+  });
+  if(teammate){
+    await p.touchscreen.tap(teammate[1],teammate[2]);
+    const selected=await p.evaluate(()=>{
+      const k=SG.G.tap?.targetK;
+      const render=SG.st.render;
+      SG.st.render=()=>{};SG.tick(.04);SG.st.render=render;
+      return [k,SG.G.S.pass?.to];
+    });
+    console.log('터치한 동료와 패스 도착 목표',teammate[0],selected);
+    if(selected.some(k=>k!==teammate[0]))bad.push('직접 터치 패스 실패');
+  }else bad.push('화면에서 터치할 동료를 찾지 못함');
   // 슛 상황으로 이동해 문제와 연속 정답 선택지를 검증한다.
   await p.evaluate(() => {
     const S = SG.G.S;
