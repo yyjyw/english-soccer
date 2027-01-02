@@ -84,7 +84,7 @@ export function makePlayer(id, o = {}) {
       yaw = f;
       if (feel) B.mood(feel[0], feel[1]);
       else B.mood(m, fast && !AN.busy ? 0.5 : 1);
-      B.tick(dt, AN.speed, -dy / Math.max(dt, 0.004));
+      B.tick(dt, AN.speed, -dy / Math.max(dt, 0.004), AN.look);
     },
     dispose: B.dispose,
   };

@@ -452,11 +452,14 @@ if(vK==0){
  diffuseColor.rgb*=1.+uP.z*hd*(1.-k.r)*(1.-k.g)*vec3(.09,-.018,-.028);
 }else if(vK==1){
  vec2 d=vU*2.-1.-uGaze;float r=length(d),an=atan(d.y,d.x);
- float fb=.72+.28*sin(an*23.+sin(an*7.)*2.)*smoothstep(.12,.3,r);
+ // 카메라가 멀어질수록 홍채의 가느다란 결을 평균내어 깜박임을 막는다.
+ float detail=1.-smoothstep(.009,.048,uvFoot);
+ float fb=.79+.21*detail*sin(an*23.+sin(an*7.)*2.)*smoothstep(.12,.3,r);
+ float blur=clamp(uvFoot*.85,.018,.16);
  vec3 ir=mix(vec3(dot(uIris,vec3(.33))),uIris,.6)*fb*mix(1.25,.7,smoothstep(.16,.42,r))*(1.+.7*(1.-smoothstep(-.35,.15,d.y)));
  vec3 w=mix(vec3(.66,.64,.62),vec3(.60,.40,.36),smoothstep(.55,1.05,length(vU*2.-1.))*.75);
- vec3 c=mix(ir,w,smoothstep(.435,.48,r));c*=mix(1.,.30,smoothstep(.33,.435,r)*(1.-smoothstep(.435,.51,r)));
- c=mix(vec3(.006),c,smoothstep(.155,.185,r));
+ vec3 c=mix(ir,w,smoothstep(.458-blur,.458+blur,r));c*=mix(1.,.30,smoothstep(.33,.435,r)*(1.-smoothstep(.435,.51,r)));
+ c=mix(vec3(.006),c,smoothstep(.17-blur,.17+blur,r));
  c*=mix(1.,.42,smoothstep(.02,.62,vU.y*2.-1.));
  // 눈꺼풀 아래 부드러운 그늘과 각막의 둥근 반사면
  diffuseColor.rgb=c;gR=.16;gA=mix(.37,1.,vA);
@@ -561,12 +564,20 @@ function material(u) {
  float nv=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
  if(vK>=3&&vK<=5)reflectedLight.indirectDiffuse+=(diffuseColor.rgb+.03)*pow(nv,3.)*.30*gSh*gA*(reflectedLight.indirectDiffuse/(diffuseColor.rgb+.02));
  if(vK==0)reflectedLight.indirectDiffuse*=1.+vec3(.18,.058,.028)*nv*nv;
- if(vK==1)reflectedLight.indirectSpecular*=mix(.40,1.,gA);
+ if(vK==1){
+   reflectedLight.indirectSpecular*=mix(.40,1.,gA);
+   // 관중석 윗부분의 하늘이 각막에 비친 작은 반사점. 시점과 눈 표면에 따라 움직인다.
+   vec3 envDir=reflect(-normalize(vViewPosition),normal);
+   float sky=dot(envDir,vec3(-.376,.564,.736));
+   float edge=clamp(uvFoot*.45,.003,.04);
+   float glint=smoothstep(.984-edge,.984+edge,sky)*(1.-smoothstep(.018,.105,uvFoot));
+   reflectedLight.indirectSpecular+=vec3(.78,.88,1.)*glint*gA;
+ }
  // 조명탑을 등진 옷과 머리카락의 가장자리. 기존 법선으로 계산한다.
  if(vK==3||vK==8)reflectedLight.indirectSpecular+=vec3(.068,.090,.124)*nv*nv*nv*max(0.,normal.y+.22)*gA;}`,
       );
   };
-  m.customProgramCacheKey = () => 'soccer-body-6';
+  m.customProgramCacheKey = () => 'soccer-body-7';
   return m;
 }
 const col = (h) => new THREE.Color(h);
@@ -696,6 +707,16 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
     m.geometry = G[n];
     u.uP.value.w = n === 0 ? 1 : n === 1 ? 0.55 : 0;
   };
+  // 머리뼈 기준 두 눈의 중점. 가까이에서만 실제 고개 자세를 반영해 공을 본다.
+  const gazeTarget = new THREE.Vector3();
+  const eyes = new THREE.Vector3(0,.045,.05);
+  const eyePart = D.parts.find(p=>p.pid===1);
+  if (eyePart) {
+    const offset = D.parts.slice(0,D.parts.indexOf(eyePart)).reduce((n,p)=>n+p.n,0);
+    eyes.fromBufferAttribute(pos,offset).add(V.fromBufferAttribute(pos,offset+eyePart.n/2)).multiplyScalar(.5);
+    eyes.sub(V.fromArray(J[5]));
+  }
+  const smooth = x => x*x*(3-2*x);
   // 눈 깜박임과 표정
   let bl = 1 + Math.random() * 4,
     bt0 = 0,
@@ -722,10 +743,10 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
     },
     mood(n, v = 1) {
       want.joy = want.focus = want.sad = 0;
-      if (n in want) want[n] = v;
+      if (Object.hasOwn(want,n)) want[n] = cl(v,0,1);
     },
     // 자세를 정한 뒤 부른다. sp 는 몸 크기 기준 속도, turn 은 도는 빠르기
-    tick(dt, sp, turn = 0) {
+    tick(dt, sp, turn = 0, look = null) {
       // 팔을 들면 빗장뼈가 따라 올라가 어깨가 꺼지지 않는다
       for (const [c, a, r, g, hs] of CLAV) {
         const y = V.fromArray(r).applyQuaternion(bones[a].quaternion).y;
@@ -754,26 +775,37 @@ export function buildBody(body, who, { variant, kit, no = 10, name = '', gk = fa
       sw = cl(sw + swv * dt, -0.12, 0.12);
       u.uSway.value.set(sw + sin(u.uT.value * 9) * 0.02 * run, 0.03 * run + sin(u.uT.value * 18) * 0.018 * run, -0.07 * run);
       bl -= dt;
-      if (bl < 0) {
-        bl = 1.6 + Math.random() * 3.6;
-        bt0 = 0.17;
+      if (bl <= 0) {
+        bl = 2.2 + Math.random() * 3.6;
+        bt0 = 0.19;
       }
+      // 빨리 감고 잠깐 멈춘 다음 천천히 뜬다. 기기별 화면 주기와 무관하게 보간한다.
       bt0 = max(0, bt0 - dt);
-      F[0] = bt0 > 0 ? sin((1 - bt0 / 0.17) * PI) : 0;
-      const k = min(1, dt * 7);
+      const blink = smooth(cl(min((.19-bt0)/.058,bt0/.112),0,1));
+      const k = 1-exp(-dt*8);
       F[1] += (want.joy - F[1]) * k;
       F[2] += (want.focus - F[2]) * k;
       F[3] += (want.sad - F[3]) * k;
-      F[0] *= 1 - F[1] * 0.35;
+      F[0] = blink * (1 - F[1]*.27 - F[2]*.23 - F[3]*.16);
+      // 목적 없는 큰 눈동자 움직임 대신 공을 주시하면서 작은 시선 이동을 더한다.
       gz -= dt;
-      if (gz < 0) {
-        gz = 0.6 + Math.random() * 1.8;
-        gx = (Math.random() - 0.5) * 0.14;
-        gy = (Math.random() - 0.5) * 0.07;
+      if (gz <= 0) {
+        gz = .35 + Math.random() * 1.3;
+        gx = Math.random() - .5;
+        gy = Math.random() - .5;
       }
-      const g = u.uGaze.value;
-      g.x += (gx - g.x) * min(1, dt * 22);
-      g.y += (gy - g.y) * min(1, dt * 22);
+      let tx = gx*.14, ty = gy*.07;
+      if (lv===0 && look && Number.isFinite(look.x+look.y+look.z) && F[1]+F[3]<.75) {
+        const target = bones[5].worldToLocal(gazeTarget.copy(look)).sub(eyes);
+        // 등 뒤의 공을 억지로 쳐다보지 않는다. 옆눈과 아래쪽 시선을 눈꺼풀 안으로 제한한다.
+        const dist = max(.1,target.length());
+        const w = smooth(cl((target.z/dist+.3)*2.5,0,1)) * (1-F[1]-F[3]);
+        tx += w*(cl(target.x/dist,-.32,.32)-tx*.83);
+        ty += w*(cl(target.y/dist,-.24,.21)-ty*.83);
+      }
+      const g = u.uGaze.value, follow = 1-exp(-dt*28);
+      g.x += (tx - g.x) * follow;
+      g.y += (ty - g.y) * follow;
     },
     setKit(K, no, name) {
       u.tKit.value = kitTex(K, low);

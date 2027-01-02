@@ -2193,7 +2193,8 @@ function camera(S, dt) {
         st.FX.dust(p.x, p.z, 1);
       }
       if (p.run && G.hero != null) fly(p, S.t - 1.15);
-      st.CAM.front(p.run ? { x: p.cx, z: p.cz + 1 } : p, 0.35 + S.t * 0.2, p.run ? 6.6 : undefined);
+      st.CAM.front(p.run ? { x: p.cx, z: p.cz + 1 } : p, 0.35 + (S.t-1.15) * 0.16, p.run ? 6.6 :
+        5.7 - (id==='slide'||id==='flip'?0:0.92)*Math.min(1,Math.max(0,(S.t-1.4)/1.9)));
       if (S.t > 4.1 && S.wait && !rp && !startReplay()) S.wait = false;
     } else {
       st.CAM.goal(dir(S, S.scorer), b.z);
@@ -2966,6 +2967,12 @@ function layout(w) {
       const q = SPOTS[n && j < 1 ? -1 : j];
       c.root.visible = !t && !!q;
       if (!q) return;
+      // 첫 프레임부터 가까운 주장의 고해상도 메시를 준비하고 이후에는 자동으로 선택한다.
+      if (i === CAP_SLOT) {
+        c.p.lod(0);
+        c.p.lod(null);
+        c.p.anim.reset();
+      }
       c.root.position.set(q[0], 0, q[1]);
       c.root.rotation.y = -q[0] * 0.1;
     } else {
@@ -2993,7 +3000,38 @@ const MOVES = [
   ['point', { end: 2 }],
   ['cheer', { end: 1.5 }],
 ];
+let showcase=null;
+function posePlayer(i){
+  const c=st.chars[i];
+  if(showcase?.c!==c){
+    if(showcase)showcase.c.p.lod(null);
+    for(const a of st.chars)a.root.visible=a===c;
+    c.free();
+    c.root.position.set(0,0,0);
+    c.root.rotation.y=0;
+    c.p.anim.reset();
+    c.p.lod(0);
+    c.update(.016,0);
+    st.ball.visible=false;
+    showcase={angle:.25,target:.25,full:false,...showcase,c};
+  }
+  const panel=$('panel');
+  panel.querySelectorAll('[data-pose]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.pose===i)));
+  $('modelName').textContent=numbers(0)[i]+'  '+set.sq[0][i];
+}
+function modelView(dt){
+  const m=showcase,c=m.c;
+  m.angle+=(m.target-m.angle)*(1-Math.exp(-dt*6));
+  const wide=innerWidth>=561&&innerWidth>innerHeight;
+  st.CAM.menu(wide?Math.min(640/innerWidth,.57)*.5:0,wide?0:.355);
+  const r=m.full?6.6:5.2, focus=m.full?1.05:1.94;
+  const x=Math.sin(m.angle)*r,z=Math.cos(m.angle)*r;
+  c.look={x,y:2.25,z};
+  c.update(dt,0);
+  st.CAM.tp(x,m.full?1.3:2.22,z,0,focus,0,(m.full?30:15)*(wide?1:2.65),.15,.95);
+}
 function heroSync(dt) {
+  if(showcase)return modelView(dt);
   heroSync.t = (heroSync.t || 0) + dt;
   st.CAM.hero(heroSync.t, pod != null || !!$('panel').querySelector('.cert,.potm'));
   if (!heroSync.hold)
@@ -3006,6 +3044,12 @@ function heroSync(dt) {
   if (pod != null && Math.random() < dt * 0.8) st.FX.confetti(0, 2, [TEAMCOL[pod], '#ffd54a', '#fff']);
 }
 function toMenu() {
+  if(showcase){
+    showcase.c.p.lod(null);
+    showcase=null;
+    const toolbar=$('modelTools');
+    if(toolbar)toolbar.remove();
+  }
   cancelListening();
   contacts.clear();
   stopVoice();
@@ -3639,8 +3683,29 @@ async function cards(){
   const first=starters(set.lineup);
   P(`<div class="phead"><h2>별빛 축구단 · 선수 카드</h2><button data-x="q">닫기</button></div>
     <div class="cards">${[...first,...bench(set.lineup)].map((m,i)=>`<article><b>${m.no} · ${m.ko} · ${m.pos}</b> ${i===CAP_SLOT?'주장':i<11?'선발':'교체'}<p lang="en">${m.en} · ${m.card}</p>${m.cardKo}
+    <div class="rosterActions">${i<11?`<button data-pose="${i}">선수 보기</button>`:''}<button data-say="${esc(m.card)}">영어 듣기</button></div>
     ${i<11?'':first.map((v,j)=>substitute(set.lineup,j,m.id).ok?`<button data-sub="${j}" data-id="${m.id}">${v.ko} 대신 출전</button>`:'').join('')}</article>`).join('')}</div>`,1,1);
-  const b=await click('[data-sub],[data-x]');
+  const toolbar=document.createElement('div');
+  toolbar.id='modelTools';
+  toolbar.innerHTML='<strong id="modelName"></strong><div><button data-turn="-1" aria-label="왼쪽으로 회전">↶</button><button data-size>전신</button><button data-turn="1" aria-label="오른쪽으로 회전">↷</button></div>';
+  document.body.append(toolbar);
+  toolbar.onclick=e=>{
+    const b=e.target.closest('button');
+    if(!b||!showcase)return;
+    if(b.dataset.turn)showcase.target+=Number(b.dataset.turn)*Math.PI/3;
+    else {showcase.full=!showcase.full;b.textContent=showcase.full?'얼굴':'전신';}
+  };
+  posePlayer(CAP_SLOT);
+  modelView(.016);
+  st.CAM.cut();
+  let b;
+  do{
+    b=await click('[data-sub],[data-x],[data-pose]');
+    if(b.dataset.pose!=null)posePlayer(+b.dataset.pose);
+  }while(b.dataset.pose!=null);
+  toolbar.remove();
+  showcase.c.p.lod(null);
+  showcase=null;
   if(b.dataset.id){
     const i=+b.dataset.sub, x=substitute(set.lineup,i,b.dataset.id);
     if(x.ok){

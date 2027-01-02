@@ -1203,10 +1203,10 @@ export async function createStage(cv, onProgress = () => {}) {
       sideT = x;
       liftM = y;
     },
-    tp(x, y, z, lx, ly, lz, f, h = 1) {
+    tp(x, y, z, lx, ly, lz, f, h = 1, depth = 0.4) {
       hand = h;
       lag = 0.3;
-      deepT = 0.4;
+      deepT = depth;
       tp.set(x, y, z);
       tl.set(lx, ly, lz);
       fovT = f;

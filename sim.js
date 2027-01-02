@@ -17,7 +17,7 @@ const { sqrt, sin, cos, exp, log, PI, abs, sign, min, max, atan2 } = Math,
 // 초반 뒤처졌거나 연패 도움을 받는 동안에는 더 느슨하게 둔다.
 const resistance = (S, t) => clamp((S.L[t].u - 0.22) / 0.6, 0, 1);
 // 상대가 문제를 내는 슛(골키퍼 듣기)을 하고 나서 다음까지 쉬는 시간
-const gapOf = (S, t) => S.L[t].gap * (S.hard === EASY ? 1.3 : 1);
+const gapOf = (S, t) => S.L[t].gap * (S.hard === EASY ? 1.3 + 0.45 * (1 - resistance(S, t)) : 1);
 /* 난이도. u: 첫 상대와 마지막 상대의 힘(0 약함, 1 아주 강함), easy: 크게 이기거나 질 때 상대가 맞춰 주는 정도,
    time: 문제 시간 배수(Infinity 는 시간 제한 없음). 번호 뜻은 바꾸지 않는다: 0 보통, 1 어려움, 2 최강, 3 쉬움 */
 export const HARD = [
@@ -1275,6 +1275,8 @@ export function step(S, dt, I = [{}, {}]) {
     }
     if (b.owner != null) give(S, S.P[b.owner]);
     if (S.sp?.type === 'pen') return wantShot(S, S.P[S.sp.k], 0, 'pen');
+    // walk에서 이미 이 스텝을 움직였으므로 다음 스텝부터 플레이한다.
+    return;
   }
   if (S.loft) {
     const l = S.loft;
@@ -1432,7 +1434,7 @@ export function step(S, dt, I = [{}, {}]) {
     if (p.lunge > 0 && tackle(S, p, dt)) return;
     drive(S, p, wx, wz, dt);
   }
-  push(S);
+  push(S, dt);
   const h = owner(S);
   if (h) {
     if (h.i && !S.sp && duel(S, h, dt)) return;
@@ -1696,22 +1698,47 @@ function drive(S, p, wx, wz, dt) {
     f = has ? (hyp(wx, wz) > 0.15 ? atan2(wx, wz) : p.face) : v > 2 ? atan2(p.vx, p.vz) : atan2(b.x - p.x, b.z - p.z);
   if (p.i || !has) p.face += clamp(wrap(f - p.face) * (1 - exp(-dt * (v > 2 || has ? 13 : 7))), -9 * dt, 9 * dt);
 }
-/* 겹치지 않게 밀어낸다 */
-function push(S) {
+/* 몸싸움 때 두 사람 사이로 파고드는 속도만 없앤다. 옆으로 스쳐 가는
+   움직임은 유지하고, 위치 보정은 서로 반씩 맡는다. 세트피스와 골키퍼는 고정. */
+function push(S, dt) {
   for (let i = 0; i < N * 2; i++) {
     const p = S.P[i];
     if (p.off) continue;
     for (let j = i + 1; j < N * 2; j++) {
-      const q = S.P[j],
-        dx = q.x - p.x;
+      const q = S.P[j], dx = q.x - p.x;
       if (dx > 1 || dx < -1 || q.off) continue;
-      const dz = q.z - p.z;
-      if (dz > 1 || dz < -1) continue;
-      const d = hyp(dx, dz) || 0.01;
-      if (d < 1) {
-        const m = ((1 - d) * 0.3) / d;
-        if (!p.fix && p.i) ((p.x -= dx * m), (p.z -= dz * m));
-        if (!q.fix && q.i) ((q.x += dx * m), (q.z += dz * m));
+      const dz = q.z - p.z, d2 = dx * dx + dz * dz;
+      if (d2 >= 1) continue;
+      const a = p.i && !p.fix ? 1 : 0, b = q.i && !q.fix ? 1 : 0;
+      if (!(a + b)) continue;
+      const vx = p.vx - q.vx, vz = p.vz - q.vz, d = sqrt(d2);
+      let nx, nz;
+      if (d > 1e-6) {
+        nx = dx / d;
+        nz = dz / d;
+      } else {
+        // 같은 자리에서 시작하면 직전 이동 방향을 복원한다. 정지한
+        // 두 선수라면 등번호로 축을 정해 경기 난수열은 건드리지 않는다.
+        const speed = hyp(vx, vz);
+        const angle = (i * 31 + j) * 2.399963;
+        nx = speed ? vx / speed : cos(angle);
+        nz = speed ? vz / speed : sin(angle);
+      }
+      const closing = vx * nx + vz * nz;
+      if (closing > 0) {
+        // 달리는 선수는 방향 전환 가속도 한도 안에서 감속한다.
+        const impulse = min(closing / (a + b), dt * 4);
+        if (a) { p.vx -= nx * impulse; p.vz -= nz * impulse; }
+        if (b) { q.vx += nx * impulse; q.vz += nz * impulse; }
+      }
+      const correction = min(0.32, (1 - d) * 0.9 / (a + b));
+      if (a) {
+        p.x = clamp(p.x - nx * correction, -F.L + 0.4, F.L - 0.4);
+        p.z = clamp(p.z - nz * correction, -F.W + 0.4, F.W - 0.4);
+      }
+      if (b) {
+        q.x = clamp(q.x + nx * correction, -F.L + 0.4, F.L - 0.4);
+        q.z = clamp(q.z + nz * correction, -F.W + 0.4, F.W - 0.4);
       }
     }
   }
@@ -2320,7 +2347,7 @@ function walk(S, dt) {
       if (e < 4.2) ((p.x += ((p.x - b.x) / e) * dt * 5), (p.z += ((p.z - b.z) / e) * dt * 5));
     }
   }
-  if (S.sp?.type !== 'corner' && S.sp?.type !== 'pen') push(S);
+  if (S.sp?.type !== 'corner' && S.sp?.type !== 'pen') push(S, dt);
   return ready;
 }
 function dead(S, type, k, { fix = 0, pre = 0.05, shoot = false } = {}) {

@@ -2984,3 +2984,18 @@ body.touch .keys {
   .choice4:has([data-choice=camera]) {grid-template-columns:repeat(2,minmax(0,1fr))}
   #lens {top:calc(64px + var(--t))}
 }
+
+/* Real-time player turntable in the roster's existing 3D viewport. */
+#modelTools {position:fixed;z-index:45;bottom:calc(12px + var(--bo));left:0;width:max(43vw,100vw - 640px);text-align:center;pointer-events:none;color:#fff}
+#modelTools strong {display:block;margin-bottom:6px;font-size:19px;text-shadow:0 1px 4px #001329,0 2px 12px #000}
+#modelTools button {pointer-events:auto;min-width:48px;padding:6px 13px;margin-inline:3px;min-height:42px;background:#041932dc;border:1px solid #ffffff75;color:#e5ffff;font-weight:700}
+#modelTools button[data-turn] {font-size:22px;line-height:1}
+#panel .rosterActions {display:flex;gap:6px;margin-top:6px}
+#panel .rosterActions button {flex:1;margin:0;font-size:14px;background:#0a2542;border:1px solid #6c86ac}
+#panel .rosterActions [aria-pressed=true] {color:#092342;background:#86f2d9}
+@media(max-aspect-ratio:1/1),(max-width:560px){
+  #modelTools {width:100%;bottom:67%;display:flex;justify-content:space-between;align-items:center;padding-inline:10px}
+  #modelTools strong {font-size:15px}
+  #modelTools button {min-width:40px;min-height:37px;padding:4px 8px}
+  #panel.side:has(.rosterActions){top:34%}
+}

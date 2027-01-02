@@ -328,6 +328,8 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     ofv = new Float64Array(NB * 3),
     oh = V3(),
     ohv = V3();
+  const previousRendered = new Float64Array(NB * 4);
+  let recovery = 0;
   let ihl = 0.09,
     first = true,
     act = null,
@@ -698,6 +700,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
       ofv.fill(0);
       oh.fill(0);
       ohv.fill(0);
+      recovery = 0;
       act0.fill(0);
       actv.fill(0);
       if (act?.abs) act = null; // 다이빙은 옛 자리에 묶여 있다
@@ -1024,6 +1027,11 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
     a0[0] += lx;
     a0[2] += lz;
     const out = api.q;
+    // 발을 떼거나 다시 디딜 때 IK 결과가 한 프레임에 크게 달라질 수 있다.
+    // 동작 직전의 최종 자세를 보관해 빠른 관절 회전만 제한한다.
+    if (act && !gk && /^(pass|shoot2?|tackle|slide|stumble|fall)$/.test(act.n)) recovery=0.32;
+    const protect = !first && recovery > 0;
+    if (protect) previousRendered.set(out);
     out.set(O.q);
     const HX = a0[0],
       HZ = a0[2];
@@ -1183,6 +1191,23 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
           for (let i = 0; i < 4; i++) out[j * 4 + i] = q1[i];
         }
     }
+    if (protect) {
+      // 짧은 회전 경로를 따라가고 복귀 말미에는 서서히 제한을 푼다.
+      // 스윙과 공 접촉의 시간축은 원본 그대로 유지한다.
+      const limit = dt * (21 + 32 * (1 - ss(0, .16, recovery)));
+      const threshold = cos(min(PI, limit * .7) * .5);
+      for (let i=0; i<NB*4; i+=4) {
+        let dot=0;
+        for (let j=i; j<i+4; j++) dot += previousRendered[j]*out[j];
+        if (abs(dot)>=threshold) continue;
+        logd(dv,0,out,i,previousRendered,i);
+        const theta=hypot(dv[0],dv[1],dv[2]);
+        const k=limit*(1-.3*exp(-max(0,theta/limit-.7)/.3))/theta;
+        ex(q0,dv[0]*k,dv[1]*k,dv[2]*k);
+        mul(out,q0,0,previousRendered,i,i);
+      }
+      recovery-=dt;
+    }
     px = x;
     pz = z;
     first = false;
@@ -1338,13 +1363,13 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
         mir: lefty,
         ...(v > 3 ? { mask: lefty ? MASK.kickL : MASK.kickR, lower: true, end: 0.62 } : {}),
       });
-    else if (n === 'slide') go('slide', { from: 0.05, fade: 0.07, out: 0.3 });
+    else if (n === 'slide') go('slide', { from: 0.05, fade: 0.11, out: 0.3 });
     else if (n === 'spin') {
       A.spin(a.s, 0.42);
       began = 'spin';
     } else if (n === 'wrong') go('stumble', { fade: 0.09, mir: p.k % 2 === 1 });
     else if (n === 'hit')
-      go(S.phase === 'kick' || p.stun > 0.9 || p.off ? 'fall' : 'stumble', { speed: 1.25, fade: 0.08, out: 0.3 });
+      go(S.phase === 'kick' || p.stun > 0.9 || p.off ? 'fall' : 'stumble', { speed: 1.25, fade: 0.13, out: 0.3 });
     D.last = a;
     D.wind = 0;
     D.w = null;

@@ -69,6 +69,12 @@ try {
   await p.waitForTimeout(500);
   await p.evaluate(()=>SG.tick(.04));
   await shot('app-menu');
+  const hero=await p.evaluate(()=>{
+    const c=SG.st.chars[9];
+    return [c.root.visible,c.tilt.visible,c.p.level,c.root.position.toArray()];
+  });
+  console.log('첫 화면 주장',hero);
+  if(!hero[0]||!hero[1]||hero[2]!==0)bad.push('첫 화면 주장 표시 실패');
   console.log('글꼴', await p.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family + ' ' + f.weight + ' ' + f.style).join(' | ')));
   const u = await p.evaluate(
     () =>
@@ -98,6 +104,26 @@ try {
     await p.locator(selector).first().tap({timeout:12000});
     await p.waitForTimeout(250);
   };
+  await tap('[data-m=club]');
+  await p.evaluate(()=>SG.tick(.04));
+  await shot('app-face');
+  const captain=await p.evaluate(()=>[document.querySelector('#modelName').textContent,SG.st.chars[9].root.visible,SG.st.chars[9].tilt.visible,SG.st.chars[9].p.level]);
+  console.log('주장 근접 화면',captain);
+  if(!captain[0].includes('윤성현')||!captain[1]||!captain[2]||captain[3]!==0)bad.push('주장 표시 오류');
+  await tap('[data-pose="1"]');
+  await tap('#modelTools [data-turn="1"]');
+  await tap('#modelTools [data-size]');
+  await p.evaluate(()=>{
+    const s=SG.st;s.dry=true;
+    for(let i=0;i<55;i++)SG.tick(.04);
+    s.dry=false;SG.tick(.04);
+  });
+  await shot('app-player');
+  if(!await p.evaluate(()=>SG.st.chars[1].root.visible&&!SG.st.chars[9].root.visible&&SG.st.cam.fov>26))bad.push('선수 선택 또는 전신 보기 실패');
+  await tap('[data-pose="0"]');
+  if(!await p.evaluate(()=>SG.st.chars[0].root.visible&&document.querySelector("#modelTools [data-size]").textContent==="얼굴"))bad.push("선수 변경 시 전신 보기 유지 실패");
+  await tap('[data-x=q]');
+  if(await p.evaluate(()=>!!document.querySelector('#modelTools')||!SG.st.ball.visible))bad.push('선수 카드 종료 실패');
   await tap('[data-m=ear]');
   await tap('[data-x=book]');
   await tap('[data-season="3"]');
