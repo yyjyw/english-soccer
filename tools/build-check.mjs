@@ -5,13 +5,14 @@ import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {packageName} from './check-package.mjs';
 if (!process.env.LOCKED) {
   const r = spawnSync('flock', ['/tmp/soccer-gpu-0', process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, LOCKED: '1' } });
   process.exit(r.status ?? 1);
 }
 const { chromium } = createRequire('/')('playwright'),
   root = path.resolve(import.meta.dirname, '..'),
-  apk = fs.readdirSync(path.join(root, 'build')).filter((f) => f.endsWith('.apk')).sort().pop(),
+  apk = packageName,
   dir = path.join(root, 'build/apk-web'),
   shots = path.resolve(process.argv[2] || path.join(root, 'shots')),
   javaDir = path.join(root, 'android/app/src/main/java/com/yyjyw/englishsoccer'),
@@ -50,7 +51,9 @@ await p.addInitScript(() => {
     start(id){
       const emit=(status,text='')=>dispatchEvent(new CustomEvent('localmic',{detail:{id,status,text}}));
       setTimeout(()=>emit('ready'),25);
-      setTimeout(()=>emit('result',SG.q[7].speak),220);
+      const prompt=SG.q[7].speak;
+      const trial=window.trial=(window.trial||0)+1;
+      setTimeout(()=>emit('result',trial===1?prompt.split(/\s+/).slice(1).join(' '):trial===2?'unrelated':prompt),220);
     },
   };
   window.said = [];
@@ -226,6 +229,7 @@ try {
     S.ask={t:0,k:9,how:'shot',aim:1};
     S.ball.owner=9;
     S.ball.last=0;
+    window.drawShot=SG.st.render;
     SG.st.render=()=>{};
     SG.tick(.03);
   });
@@ -238,10 +242,45 @@ try {
   await tap('[data-x=echo]');
   await shot('app-echo');
   await tap('[data-x=mic]');
+  await p.waitForSelector('.echo mark',{timeout:5000});
+  await shot('app-retry');
+  const earned=await p.evaluate(()=>document.querySelector('[data-x=fire]').textContent.includes('파워'));
+  if(await p.locator('[data-x=chunk]').count())await tap('[data-x=chunk]');
+  await tap('[data-x=mic]');
+  await p.waitForSelector('[data-x=mic]:enabled',{timeout:5000});
+  if(earned&&!await p.evaluate(()=>document.querySelector('[data-x=fire]').textContent.includes('파워')))bad.push('재도전 시 파워 슛 소실');
+  console.log('말하기 재도전',earned,await p.locator('.echo mark').count());
+  await tap('[data-x=mic]');
   await p.waitForFunction(()=>SG.G.S.ball.shot?.kind==='legend',null,{timeout:7000});
   const result=await p.evaluate(()=>[SG.q[7].skill,SG.G.S.ball.shot.chain,SG.G.ok[0]]);
   console.log('중학년 말하기 모의 인식, 슛 단계, 실제 정답 수', result);
   if(!result[0]||result[1]!==3||result[2]!==1)bad.push('말하기 보상 오류');
+  const effect=await p.evaluate(()=>{
+    const st=SG.st;
+    st.render=window.drawShot;
+    st.dry=true;
+    for(let i=0;i<90;i++){
+      SG.tick(1/60);
+      if(st.cine.on&&st.cine.ph===1)break;
+    }
+    st.dry=false;
+    SG.tick(1/60);
+    return [st.cine.on,st.cine.kind,st.cine.ph];
+  });
+  console.log('슛 연출',effect);
+  if(!effect[0]||effect[1]!=='legend')bad.push('울트라 슛 연출 확인 필요');
+  if(!await p.evaluate(()=>SG.G.S.ball.shot?.ultra && document.getElementById('call').textContent.includes('Ultra shot!')))bad.push('울트라 슛 중계 오류');
+  if(!await p.evaluate(()=>document.getElementById('call').getBoundingClientRect().right<innerWidth*.42))bad.push('슛 자막이 중앙을 가림');
+  await shot('app-ultra');
+  const goal=await p.evaluate(()=>{
+    const {st,G}=SG;
+    st.dry=true;
+    for(let i=0;i<480 && G.S.phase==='play';i++)SG.tick(1/60);
+    st.dry=false;
+    return [G.S.score[0],G.S.goalLog.at(-1)?.ultra];
+  });
+  console.log('말하기 득점과 기록',goal);
+  if(goal[0]!==1||!goal[1])bad.push('말하기 슛 득점 기록 오류');
   if (!b1 || !b2 || !h2) bad.push('경기 중 뒤로 가기가 멈춤 화면을 여닫지 못함');
 } catch (e) {
   bad.push('멈춤 ' + e.message.split('\n')[0]);

@@ -1,6 +1,6 @@
 // Each pair changes the information needed for the answer. No football trivia or counting.
 // One lazy pool per grade. Sentences double as short, complete speech practice prompts.
-import { teamEnglish } from './teamEnglish.js';
+import { teamEnglish, practiceEnglish } from './teamEnglish.js';
 import { dialogues } from './dialogues.js';
 import { AGES } from './career.js';
 
@@ -210,6 +210,7 @@ export function gradePool(age) {
     card('dialogue',0,prompt,answer,exchanges.map(d=>d[1]),answer,'대화에 어울리는 대답을 골라요.',why);
   }
   teamEnglish(age,card);
+  practiceEnglish(age,card);
   cache.set(age,out);
   return out;
 }

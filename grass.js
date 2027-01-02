@@ -72,7 +72,9 @@ vec3 turf(vec2 p,float w){vec3 n1=TC(p*.021).rgb,n2=TC(p.yx*.083+.3).rgb;
  float k=3.14159*uMow.x*(w+.05);float band=mix(mowing(p.x,k),mowing(p.y,k),uMow.y)*inside(p);
  vec2 q=abs(p);vec2 m=(q-vec2(${f(F.L - 1.5)},0.))/vec2(2.1,3.0);float wear=exp(-dot(m,m))*.95;m=(q-vec2(${f(F.L - SPOT)},0.))/vec2(.8,.7);wear+=exp(-dot(m,m))*.45;m=q/vec2(1.5,1.3);wear+=exp(-dot(m,m))*.28;m=(q-vec2(0.,${f(F.W - 0.3)}))/vec2(9.,.6);wear+=exp(-dot(m,m))*.16;
  wear*=smoothstep(.25,.72,n2.g*.6+n2.b*.4+wear*.12);return vec3(band,clamp(wear,0.,1.),n1.r*.65+n2.r*.35);}
-vec3 green(vec3 t,float h){vec3 c=mix(vec3(.015,.081,.010),vec3(.057,.154,.022),t.z);c=mix(c,vec3(.168,.140,.066),t.y*.62);return c;}
+// 풀잎 끝의 황록빛과 뿌리의 청록빛. 키가 작은 마모 부위에는 흙색이 드러난다.
+vec3 green(vec3 t,float h){vec3 c=mix(vec3(.012,.075,.019),vec3(.054,.151,.029),t.z);
+ c*=mix(vec3(.88,.95,1.09),vec3(1.14,1.05,.91),h);c=mix(c,vec3(.168,.140,.066),t.y*.62);return c;}
 `;
 // 경기마다 새로 까는 잔디. 태클의 진행 방향으로 남는 두 줄의 흠집을
 // 1채널 텍스처에 누적한다. 흠집이 생기는 프레임에만 GPU에 보낸다.
@@ -159,14 +161,22 @@ export function buildGrass(scene, U, { low = false } = {}) {
       : 'float mx=smoothstep(.38,.62,texture2D(tC,p*.19).g);vec3 a=mix(a1,texture2D(tA,u2).rgb,mx),m=m1;{vec3 m2=texture2D(tN,u2).rgb;m2.xy=mat2(.8,.6,-.6,.8)*(m2.xy-.5)+.5;m=mix(m1,m2,mx);}'
   }
   gH=m.z;vec3 nz=texture2D(tC,p*.37+.11).rgb;
-  // 깎은 결: 결이 눕는 쪽에 따라 밝기가 달라진다. 아주 은은하게
-  float lean=t.x*(.235+.045*vd.x);
+  // 깎은 결이 눕는 방향과 시선에 따라 밝기가 달라진다.
+  float lean=t.x*(.31+.085*mix(vd.x,vd.z,uMow.y));
   vec3 c=green(t,gH)*(1.+lean)*(.87+.26*nz.g)*(.91+.18*nz.r);
   vec3 bl=a*2.5;bl=mix(vec3(1.),bl*bl*.92+.04,1.-.55*smoothstep(6.,30.,dist));c*=bl;
   // 밀린 흙과 롤러 자국. 먼 화면에서 가는 줄이 깜박이지 않게 한다.
-  float seam=abs(fract(p.x*uMow.x+.5)-.5);
-  float roll=(1.-smoothstep(.005,.025,seam))*(1.-smoothstep(.045,.16,fw));
-  c*=1.-.085*roll-.27*scuff;
+  // 실제로 결이 바뀌는 경계마다 평행한 바퀴 자국과 눕힌 풀의 가는 반사광을 낸다.
+  vec2 seam=(.5-abs(fract(p*uMow.x+.5)-.5))/uMow.x;
+  vec2 track=abs(seam-.135);
+  vec2 roll=1.-smoothstep(vec2(.012),vec2(.064)+fw*.42,track);
+  vec2 glint=1.-smoothstep(vec2(.0),vec2(.053)+fw*.42,seam);
+  vec2 trace=glint*.09-roll*.15;
+  float tracks=mix(trace.x,trace.y,uMow.y)*(1.-smoothstep(.05,.28,fw))*inside(p);
+  c*=1.+tracks-.27*scuff;
+  // 비스듬한 시선에서 풀 끝이 밝아지는 효과. 머리 위에서 내려다볼 때는 사라진다.
+  float grazing=1.-clamp(vd.y,0.,1.);
+  c+=vec3(.004,.008,.006)*grazing*grazing*(1.+lean)*(.36+gH);
   float out_=1.-inside(p);c*=1.-.16*out_;
   vec2 edge=abs(p)-vec2(${f(F.L)},${f(F.W)});
   float fence=min(abs(edge.x-3.),abs(edge.y-1.5));
@@ -175,9 +185,10 @@ export function buildGrass(scene, U, { low = false } = {}) {
   float rim=max(step(${f(F.W + 1.62)},abs(p.y)),step(${f(F.L + 3.1)},abs(p.x)));c=mix(c,vec3(.020,.046,.030)*(.7+.6*gH),rim);
   // 경기장 조명은 가운데가 조금 더 밝다
   c*=1.10-.26*dot(p/vec2(${f(F.L + 6)},${f(F.W + 6)}),p/vec2(${f(F.L + 6)},${f(F.W + 6)}));
-  gLn=chalk(p+(nz.rb-.5)*.016,dx,dy);float ln=gLn*mix(1.,smoothstep(.02,.42,gH+.10),(1.-smoothstep(3.,14.,dist))*.75);ln*=.90+.10*nz.b;
+  // 안료가 잎을 따라 묻은 선을 한 픽셀보다 약간 넓게 적분해 먼 쪽 선의 계단을 줄인다.
+  gLn=chalk(p+(nz.rb-.5)*.019,dx*1.2,dy*1.2);float ln=gLn*mix(1.,smoothstep(.02,.42,gH+.10),(1.-smoothstep(3.,14.,dist))*.75);ln*=.88+.12*nz.b-.22*scuff;
   c=mix(c,vec3(.74,.78,.74)*(.80+.30*gH),ln*.95);
-  c=mix(c,vec3(.42,.70,.86)*(.8+.3*nz.r),uIce);diffuseColor.rgb=c;gN=vec3((m.x-.5)*2.2,1.,(m.y-.5)*2.2);gN.xz*=(1.-smoothstep(18.,60.,dist))*(1.-.85*uIce)*(1.-.4*gLn);gN.x+=t.x*.026;`,
+  c=mix(c,vec3(.42,.70,.86)*(.8+.3*nz.r),uIce);diffuseColor.rgb=c;gN=vec3((m.x-.5)*2.2,1.,(m.y-.5)*2.2);gN.xz*=(1.-smoothstep(18.,60.,dist))*(1.-.85*uIce)*(1.-.4*gLn);gN.xz+=vec2(1.-uMow.y,uMow.y)*t.x*.044;`,
         )
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.84,.70,gH),.08,uIce);')
         .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(normalize(gN),0.)).xyz);')
@@ -209,7 +220,7 @@ export function buildGrass(scene, U, { low = false } = {}) {
     bm.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, GR, { uC });
       s.vertexShader =
-        `attribute vec4 sd;uniform vec2 uC;uniform float uTime;varying vec3 vCol;\n#define TC(u) textureLod(tC,u,0.)\n${COMMON}\n` +
+        `attribute vec4 sd;uniform sampler2D tWear;uniform vec2 uC;uniform float uTime;varying vec3 vCol;\n#define TC(u) textureLod(tC,u,0.)\n${COMMON}\n` +
         s.vertexShader
           .replace(
             '#include <beginnormal_vertex>',
@@ -218,13 +229,18 @@ export function buildGrass(scene, U, { low = false } = {}) {
           )
           .replace(
             '#include <begin_vertex>',
-            `vec3 t=turf(bp,.02);float cd=length(vec3(bp.x,0.,bp.y)-cameraPosition),ed=length(bp-uC)/${f(S / 2)};
-   float hh=(.026+.030*sd.w)*(1.-smoothstep(.72,1.,ed))*(1.-.75*t.y)*(1.-uIce);
+            `vec3 t=turf(bp,.02);
+   t.y=max(t.y,textureLod(tWear,bp/vec2(80.,52.)+.5,0.).r);
+   float cd=length(vec3(bp.x,0.,bp.y)-cameraPosition),ed=length(bp-uC)/${f(S / 2)};
+   // 먼 풀잎이 한 픽셀보다 작아지면 높이와 색차를 함께 줄여 움직일 때 반짝임을 막는다.
+   float detail=1.-smoothstep(3.,11.,cd);
+   float hh=(.026+.030*sd.w)*(1.-smoothstep(.72,1.,ed))*(1.-.75*t.y)*(1.-uIce)*detail;
    float y=position.y,wd=.0024+.00062*cd;vec2 side=vec2(-bd.y,bd.x),wnd=vec2(sin(bp.x*2.1+bp.y*1.3+uTime*1.7),cos(bp.y*1.9-bp.x+uTime*1.3))*.12;
-   vec2 off=bd*y*y*(.35+.6*fract(sd.w*7.3))*hh+wnd*y*y*hh+vec2(t.x*.25,0.)*y*hh+side*position.x*wd;
+   vec2 off=bd*y*y*(.35+.6*fract(sd.w*7.3))*hh+wnd*y*y*hh+vec2(1.-uMow.y,uMow.y)*t.x*.35*y*hh+side*position.x*wd;
    vec3 transformed=vec3(bp.x+off.x,y*hh*(1.-.12*y),bp.y+off.y);
-   float ln=chalk(bp,vec2(.012,0.),vec2(0.,.012));vec3 vd=normalize(cameraPosition-transformed);float lean=t.x*(.235+.045*vd.x);
-   vCol=green(t,.5)*(1.+lean)*(.62+.95*y)*(.78+.5*fract(sd.w*13.7));vCol*=mix(vec3(1.),vec3(1.22,1.02,.8),fract(sd.z*31.));if(fract(sd.w*57.)>.965)vCol=vec3(.24,.22,.10)*(.5+.6*y);
+   float ln=chalk(bp,vec2(.012,0.),vec2(0.,.012));vec3 vd=normalize(cameraPosition-transformed);float lean=t.x*(.31+.085*mix(vd.x,vd.z,uMow.y));
+   vCol=green(t,y)*(1.+lean)*(.62+.95*y)*(.78+.5*fract(sd.w*13.7));vCol*=mix(vec3(1.),vec3(1.22,1.02,.8),fract(sd.z*31.));if(fract(sd.w*57.)>.965)vCol=vec3(.24,.22,.10)*(.5+.6*y);
+   vCol=mix(green(t,.5)*(1.+lean),vCol,detail);
    vCol=mix(vCol,vec3(.74,.78,.74)*(.62+.42*y),ln*.95);vCol*=1.-.16*(1.-inside(bp));if(hh<.002||abs(bp.x)>${f(F.L + 2.8)}||abs(bp.y)>${f(F.W + 1.35)})transformed.y=-.05;`,
           );
       s.fragmentShader =

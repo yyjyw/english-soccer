@@ -374,7 +374,7 @@ const speak = (t, rate = 1, pri = 4) => {
   narrate(t,rate,sound.speech);
 };
 const WORDN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'],
-  PRI = { goal: 3, assist: 3, head: 3, ace: 3, hat: 3, far: 3, own: 3, free: 3, legend: 3, varOk: 3 },
+  PRI = { goal: 3, assist: 3, head: 3, ace: 3, hat: 3, far: 3, own: 3, free: 3, legend: 3, ultra: 3, varOk: 3 },
   LOW = new Set(['tackle', 'throw', 'goalkick', 'cross', 'skill', 'thru', 'fooled', 'slide', 'back']),
   kor = (s) => /[^\x00-\x7f]/.test(s);
 const numbers=t=>t?SQUAD[1].map(x=>x[1]):starters(set.lineup).map(x=>x.no);
@@ -392,6 +392,7 @@ const booth = {
   fkStart: [['Free kick!','프리킥입니다!']],
   power: [['Power shot!','파워 슛!']],
   legend: [['Legend shot!','전설 슛!']],
+  ultra: [['Ultra shot!','울트라 슈퍼 파워 슛!']],
   goal: [['What a goal!','멋진 골입니다!'],['What a finish!','멋진 마무리입니다!'],
          ['Goal!','골입니다!'],['The crowd goes wild!','관중석이 들썩입니다!']],
 };
@@ -542,7 +543,10 @@ document.addEventListener(
 document.addEventListener(
   'click',
   (e) => {
-    if (e.pointerType && (dnM.get(e.pointerId) ?? dnL) < opT + 220 && e.target.closest?.('#panel,#zone')) {
+    // 재도전은 같은 문제에서 마이크가 다시 켜질 때까지 이미 기다렸다.
+    // 새 버튼이 뜨기 전부터 누른 손가락은 여전히 무시한다.
+    const delay = e.target.closest?.('.echo [data-retry]') ? 0 : 220;
+    if (e.pointerType && (dnM.get(e.pointerId) ?? dnL) < opT + delay && e.target.closest?.('#panel,#zone')) {
       e.stopImmediatePropagation();
       e.preventDefault();
     }
@@ -854,17 +858,29 @@ const shotOf = (n, how) =>
    돌려주는 값: {n 연속 정답 수, fast 첫 문제를 빨리 맞힘, stolen} */
 // Speech is only armed after the child explicitly starts a turn.
 async function echoShot(phrase,n) {
-  const g=G;
-  let note='영어 단어가 얼마나 일치하는지 확인해요. 발음 점수는 매기지 않아요.';
+  const g=G, parts=phrase.trim().split(/\s+/);
+  let focus=[], earned=false, tried=false;
+  const fire=()=>({n:earned?Math.max(n,2):n,fast:earned});
+  let note='문장을 듣고 따라 해 보세요. 낱말과 순서가 맞으면 울트라 슛!';
   while(G===g){
+    const prompt=parts.map((word,i)=>focus.includes(i)?`<mark>${esc(word)}</mark>`:esc(word)).join(' ');
+    // 잘 들리지 않은 첫 표현은 앞뒤 말을 붙여 자연스러운 속도로 연습한다.
+    const chunk=focus.length?parts.slice(Math.max(0,focus[0]-1),focus[0]+2).join(' '):'';
+    const level=earned?Math.max(n,2):n;
     P(`<section class="echo"><h2>말하기 슛</h2>
-      <p lang="en">${esc(phrase)}</p>
+      <div class="echoPower" aria-label="슛 파워 ${level}단계">${['기본','파워','울트라'].map((label,i)=>`<span class="${i<level?'lit':''}">${label}</span>`).join('')}</div>
+      <p lang="en">${prompt}</p>
       <div role="status" id="echoNote">${note}</div>
-      <small>마이크는 선택 사항이에요. Android 12 이상과 기기 내 영어 음성 인식이 필요해요. 앱은 음성을 저장하거나 보내지 않아요.</small>
-      <div class="chs"><button data-x="fire">그대로 차기</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic">말하기 시작</button></div></section>`);
+      ${chunk&&set.voice&&chunk!==phrase?`<button data-x="chunk" class="echoPart">구간 듣기 · <span lang="en">${esc(chunk)}</span></button>`:''}
+      <div class="chs"><button data-x="fire">${earned?'파워 슛 차기':'그대로 차기'}</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic" ${tried?"data-retry":""}>${tried?'다시 말하기':'말하기 시작'}</button></div>
+      <small>마이크는 선택이에요. 기기 안에서 영어를 인식하고 음성은 저장하지 않아요.</small></section>`);
     const b=await click('[data-x]');
-    if(!b||G!==g||b.dataset.x==='fire')return {n,fast:false};
-    if(b.dataset.x==='model'){speak(phrase,.76);continue;}
+    if(!b||G!==g||b.dataset.x==='fire'){stopVoice();return fire();}
+    if(b.dataset.x==='model'||b.dataset.x==='chunk'){
+      stopVoice();
+      speak(b.dataset.x==='chunk'?chunk:phrase,.76);
+      continue;
+    }
     stopVoice();
     const status=$('echoNote');
     status.textContent='마이크 준비 중…';
@@ -872,17 +888,26 @@ async function echoShot(phrase,n) {
       if(el.dataset.x==='fire')el.onclick=cancelListening;
       else el.disabled=true;
     }
-    const result=await listen(phrase,()=>{status.textContent='지금 말해 보세요!';});
+    const result=await listen(phrase,()=>{status.textContent='지금 문장 전체를 말해 보세요!';},indices=>{focus=indices;});
     if(G!==g)return;
-    if(result.status==='cancelled')return {n,fast:false};
-    if(result.power>0){
-      const ultra=result.power===2;
-      status.textContent=ultra?'문장이 일치해요! 울트라 슈퍼 파워 슛!':'비슷하게 들렸어요! 파워 슛!';
+    if(result.status==='cancelled')return fire();
+    tried=true;
+    if(result.power===2){
+      status.textContent='문장이 일치해요! 울트라 슈퍼 파워 슛!';
+      $('panel').querySelectorAll('.echoPower span').forEach(el=>el.classList.add('lit'));
+      $('panel').querySelectorAll('.echo mark').forEach(el=>el.replaceWith(el.textContent));
+      $('panel').querySelector('[data-x=fire]').disabled=true;
       SFX.ok();
       await wait(750);
-      return {n:ultra?3:Math.max(2,n),fast:true,ultra};
+      return {n:3,fast:true,ultra:true};
     }
-    note=({denied:'마이크 권한이 꺼져 있어요. 그대로 차도 괜찮아요.',unavailable:'기기 내 영어 음성 인식을 사용할 수 없어요. 영어 팩을 확인해 주세요.',timeout:'말소리가 들리지 않았어요. 다시 해 볼까요?',miss:'문장이 다르게 들렸어요. 천천히 듣고 다시 해 볼까요?'})[result.status]||'인식을 마치지 못했어요. 다시 하거나 그대로 찰 수 있어요.';
+    if(result.power===1){
+      if(!earned)SFX.ok();
+      earned=true;
+    }
+    if(result.power===1||result.status==='miss'){
+      note=(earned?'파워 슛 확보! ':'')+(focus.length?'밑줄 친 부분에 집중해서 문장 전체를 말해 보세요.':'화면의 낱말만 순서대로 말해 보세요.');
+    }else note=({denied:'마이크 권한이 꺼져 있어요. 그대로 차도 괜찮아요.',unavailable:'기기 내 영어 음성 인식을 사용할 수 없어요. 영어 팩을 확인해 주세요.',timeout:'말소리가 들리지 않았어요. 다시 해 볼까요?'})[result.status]||'인식을 마치지 못했어요. 다시 하거나 그대로 찰 수 있어요.';
   }
 }
 async function duel(t, how = 'shot', far = false) {
@@ -1531,7 +1556,8 @@ function events(S) {
       const hot = ['super', 'power', 'legend'].includes(e.kind);
       if (hot && e.kind !== 'super' && st.cine) st.cine.onHit = () => shotFx(e, p);
       else shotFx(e, p);
-      if (e.kind !== 'good' && LINE[e.kind]) say(e.kind, { k: e.k });
+      if (e.ultra) say('ultra',{k:e.k});
+      else if (e.kind !== 'good' && LINE[e.kind]) say(e.kind, { k: e.k });
     }
     if (e.e === 'volley') {
       SFX.kick(0.6);
@@ -1705,7 +1731,7 @@ function overlay(S) {
   $('runner5').hidden=true;
   if (Q) return;
   if(G.kind==='league'&&!busy&&!rp){
-    const call=updateCall(G,S,dir(S,0),k=>PL(k).no,(p)=>st.CAM.screen(p.x,2.8,p.z),innerWidth,innerHeight);
+    const call=updateCall(G,S,dir(S,0),k=>PL(k).no,(p)=>st.CAM.screen(p.x,2.8,p.z),innerWidth,innerHeight,set.lev==="auto"?set.age:undefined);
     if(call){
       if(call.start){
         caption(call.en,call.ko);
@@ -1957,7 +1983,7 @@ async function highlights() {
   $('lt').hidden = true;
 }
 const HOW = (e) =>
-  e.kind === 'legend'
+  e.ultra ? '울트라 슛' : e.kind === 'legend'
     ? '전설 슛'
     : e.kind === 'power'
       ? '파워 슛'

@@ -2999,3 +2999,23 @@ body.touch .keys {
   #modelTools button {min-width:40px;min-height:37px;padding:4px 8px}
   #panel.side:has(.rosterActions){top:34%}
 }
+#panel .echoPower {display:flex;gap:4px;max-width:350px;margin:5px auto}
+#panel .echoPower span {flex:1;padding:4px;border-radius:6px;background:#dce4ed;color:#46566c;font-size:13px;font-weight:700}
+#panel .echoPower .lit {color:white;background:#08665b}
+#panel .echoPower .lit:last-child {background:#6337ab}
+#panel .echo mark {color:#743909;background:#fff0bd;text-decoration:underline;text-underline-offset:3px}
+#panel .echo .echoPart {color:#633606;background:#fff1c7;padding:6px 12px;margin:5px 0 0;font-size:16px;min-height:38px}
+@media(max-height:430px){
+  #panel .echo h2 {font-size:19px;margin:0}
+  #panel .echo p {font-size:21px;margin:6px 0}
+  #panel .echo small {font-size:12px;margin:4px}
+  #panel .echo .chs button {min-height:42px}
+}
+/* 슛 근접 화면에서는 중앙의 얼굴과 발이 자막에 가리지 않게 한다. */
+#hud.wide:not(:has(#rp:not([hidden]))) #call {
+  left:calc(3% + var(--l, 0px));
+  top:calc(9% + var(--t));
+  transform:none;
+  max-width:34vw;
+  text-align:left;
+}

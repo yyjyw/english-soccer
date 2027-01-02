@@ -886,7 +886,7 @@ export function resolveAsk(S, kind, o = {}) {
     b.vx = b.vy = b.vz = 0;
     p.vx = p.vz = 0;
   }
-  b.shot = { kind, t, z, y, T, k, res, how, chain, path };
+  b.shot = { kind, t, z, y, T, k, res, how, chain, path, ultra: !!o.ultra };
   b.assist = S.pass && S.pass.to === k && S.pass.from !== k && !set ? S.pass.from : null;
   // 골키퍼의 판단: 반응 시간과 몸을 날리는 거리가 정해져 있어서 가까이서 찰수록 유리하다
   const react =
@@ -912,7 +912,7 @@ export function resolveAsk(S, kind, o = {}) {
     T,
     fast: !!res,
   };
-  emit(S, { e: 'shot', t, kind, k, how, chain });
+  emit(S, { e: 'shot', t, kind, k, how, chain, ultra: b.shot.ultra });
 }
 /* 파울 취소(VAR 영어 찬스)의 답. ok 면 파울도 카드도 없던 일이 되고 공은 우리 것 */
 export function resolveVar(S, ok) {
@@ -2077,7 +2077,7 @@ function score(S, side) {
     S.stat.on[t]++;
     if (as != null) S.P[as].n.assist++;
   }
-  const g = { t, pt, own, k, as, kind: b.shot?.kind, how: b.shot?.how, chain: b.shot?.chain, min: minute(S) };
+  const g = { t, pt, own, k, as, kind: b.shot?.kind, ultra: !!b.shot?.ultra, how: b.shot?.how, chain: b.shot?.chain, min: minute(S) };
   S.goalLog.push(g);
   S.fire[1 - t] *= 0.6;
   heat(S, t, 0.12);

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { F } from './sim.js';
 import { makePlayer } from './people.js';
 import { buildGrass } from './grass.js';
+import { canopy } from './sun.js';
 const { sin, cos, PI, random, hypot, min, max, abs, floor, round, exp } = Math,
   C = (h) => new THREE.Color(h),
   V = (x, y, z) => new THREE.Vector3(x, y, z),
@@ -1453,6 +1454,7 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
       time: U.time,
       joy: U.joy,
       win: U.win,
+      daySun: U.day,
       phone: { value: 0.12 },
       wave: { value: 0 },
     },
@@ -1460,7 +1462,8 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
   const m = new THREE.ShaderMaterial({
     uniforms: M,
     alphaToCoverage: !low,
-    vertexShader: `attribute vec3 ip,tint;attribute vec4 inf;uniform float time,joy,win,phone,wave;varying vec2 u;varying vec3 t;varying float s,fl,ph_,dd;float h(float x){return fract(sin(x*91.7)*4375.5);}
+    vertexShader: `${canopy}
+    attribute vec3 ip,tint;attribute vec4 inf;uniform float time,joy,win,phone,wave;varying vec2 u;varying vec3 t;varying float s,fl,ph_,dd;float h(float x){return fract(sin(x*91.7)*4375.5);}
   void main(){float ph=inf.y,kd=floor(inf.x/10.+.01),lose=win<0.||kd>1.5||abs(kd-win)<.5?0.:1.,on=step(ph,joy*1.15-.12)*(1.-lose);if(kd>1.5&&win>=0.)on*=step(ph,.6);
   float wv=0.;if(wave>.01){float a=atan(ip.z,ip.x)-time*1.15;wv=smoothstep(.90,1.,cos(a))*wave;on=max(on,step(.25,wv));}if(kd>2.5){on=0.;wv=0.;}
   float sp=.55+ph*.5;float k=floor(time*(1.6+ph*1.2)+ph*17.);float fr;if(on>.5)fr=4.+step(.5,fract(time*sp*2.2+ph*7.));else{float q=h(ph+floor(time*.22+ph*5.));fr=lose>.5&&h(ph*13.)<.5?7.:q<.55?step(.5,h(ph*3.)):q<.9&&lose<.5?2.+mod(k,2.):(q<.95?6.:1.);if(kd>2.5)fr=step(.5,ph);}
@@ -1470,11 +1473,21 @@ export function buildCrowd(R, scene, U, { low = false } = {}) {
   p+=r*(position.x*1.74*inf.w*width*z + (sway+side*.047)*position.y);
   float seated=kd<2.5 ? step(ph,.28)*(1.-on) : 0.;
   p.y+=position.y*2.32*inf.w*z+hop-(kd>2.5&&kd<3.5?-.02:.34)-seated*.28;dd=cd;
-  u=(vec2(inf.x-kd*10.,fr)+vec2(position.x*side+.5,position.y))*vec2(${CW / W},${CH / H});t=tint;s=inf.z;
+  u=(vec2(inf.x-kd*10.,fr)+vec2(position.x*side+.5,position.y))*vec2(${CW / W},${CH / H});t=tint;
+  // 관중석은 경기장과 같은 지붕 그림자를 받는다. 맨 앞줄에는 잔디에서 반사된 빛이 닿는다.
+  float sun=roofLight(ip+vec3(0.,1.65,0.));
+  float front=1.-smoothstep(1.,9.,ip.y);
+  vec3 skyBounce=vec3(.69,.78,.93)+vec3(.05,.1,.025)*front;
+  vec3 sunBeam=vec3(1.15,1.04,.91);
+  t*=mix(vec3(1.),mix(skyBounce,sunBeam,sun),daySun);
+  s=inf.z*mix(.81+.12*front,.55+.63*sun+.08*front,daySun);
+  s*=1.-.31*smoothstep(12.,74.,dd);
   fl=step(.9994,h(ph*7.+floor(time*9.)*.137))*step(.55,ph)*step(.98-joy*.1,h(ph*31.))*step(kd,2.5);ph_=step(h(ph*57.),phone*.55)*(1.-on)*step(kd,2.5)*(.6+.4*sin(time*1.7+ph*30.));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader: `uniform sampler2D a,b;varying vec2 u;varying vec3 t;varying float s,fl,ph_,dd;${HZ}
   void main(){vec4 c=texture2D(a,u);float al=clamp((c.a-.5)/max(fwidth(c.a),.0001)+.5,0.,1.);if(al<.3)discard;c.rgb/=max(c.a,.05);vec2 mask=clamp(texture2D(b,u).rg/max(c.a,.05),0.,1.);
   c.rgb*=mix(vec3(1.),t,mask.x)*(1.+mask.y*.32);vec2 l=fract(u*vec2(${W / CW},${H / CH}));
+  // 먼 관중부터 점차 채도를 낮춰 선수 실루엣과 분리한다.
+  c.rgb=mix(c.rgb,vec3(dot(c.rgb,vec3(.2126,.7152,.0722))),.19*smoothstep(12.,72.,dd));
   c.rgb*=s*mix(.34,1.08,smoothstep(.12,.62,l.y));c.rgb=haze(c.rgb,dd);c.rgb+=fl*vec3(3.5)*smoothstep(.2,.0,length(l-vec2(.5,.62)));vec2 q=(l-vec2(.60,.60))*vec2(1.,1.33);c.rgb+=ph_*vec3(1.9,2.1,2.5)*smoothstep(.055,.02,length(q)/(1.+dd*.018));gl_FragColor=vec4(c.rgb,al);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>

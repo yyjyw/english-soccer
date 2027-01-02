@@ -743,6 +743,7 @@ export async function createStage(cv, onProgress = () => {}) {
       { c: '#ff8a2a', k: 1.5, w: 1.25, len: 12 },
       { c: '#ff7a1c', k: 2.6, w: 1.7, len: 20, h: ['#ffd36a', '#ff4a2a'] },
       { c: '#ffd257', k: 3.2, w: 2.1, len: 30, h: ['#7fe6ff', '#ff8be0'] },
+      { c: '#45edff', k: 3.2, w: 2.1, len: 32, h: ['#fff2ac', '#38eede'] },
     ];
   const ribbon = () => {
     const g = new THREE.BufferGeometry(),
@@ -898,7 +899,7 @@ export async function createStage(cv, onProgress = () => {}) {
     if (glow) {
       glow.position.set(p.x, p.y + 0.6, p.z);
       if (tHot > 0) glow.color.set(H.c);
-      glow.intensity = tO * [0, 10, 34, 46][tHot];
+      glow.intensity = tO * [0, 10, 34, 46, 46][tHot];
     }
   };
   const fxStep = (dt) => {
@@ -1503,7 +1504,7 @@ export async function createStage(cv, onProgress = () => {}) {
         cine.ph = 1;
         cine.t = 0;
         cine.flash = calm ? 0.05 : 0.22;
-        const h = HOT[leg ? 3 : 2];
+        const h = HOT[cine.shot.ultra ? 4 : leg ? 3 : 2];
         shock(cBall.x, cBall.y, cBall.z, h.c, { d: cD, s: 2.6, l: 0.4 });
         shock(cBall.x, cBall.y, cBall.z, '#fff', { d: cD, s: 1.4, l: 0.28 });
         shock(cBall.x, 0.12, cBall.z, h.c, { s: 7, l: 0.7 });
@@ -1547,7 +1548,7 @@ export async function createStage(cv, onProgress = () => {}) {
       cine.rush = calm ? 0 : u * (leg ? 0.8 : 0.6);
       if ((cine.gone = b.distanceTo(cBall)) > cine.next) {
         cine.next += leg ? 6 : 8;
-        shock(b.x, b.y, b.z, HOT[leg ? 3 : 2].c, { d: cD, s: 1.2, l: 0.32, a: 0.5 });
+        shock(b.x, b.y, b.z, HOT[cine.shot.ultra ? 4 : leg ? 3 : 2].c, { d: cD, s: 1.2, l: 0.32, a: 0.5 });
       }
       if (rem < (leg ? 11 : 9)) go(3);
     }
@@ -1910,7 +1911,7 @@ export async function createStage(cv, onProgress = () => {}) {
       const on = b.shot && k !== 'weak' && !wind ? 1 : 0;
       if ((on || S.hot?.[b.last] > 0) && !tOn) trail.length = 0;
       tOn = on || (S.hot?.[b.last] > 0 && !b.shot) ? 1 : 0;
-      if (tOn) tHot = on ? KIND[k] || 0 : 1;
+      if (tOn) tHot = on ? (b.shot.ultra ? 4 : KIND[k] || 0) : 1;
       if (on && tHot) FX.fire(ball.position.x, ball.position.y, ball.position.z);
     },
     drawBall(b, dt) {

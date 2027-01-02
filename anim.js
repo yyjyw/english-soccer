@@ -388,6 +388,7 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
   const api = {
     q: new Float64Array(NB * 4),
     h: V3(),
+    scale,
     toes: feet.map((f) => f.p),
     idle: idle || (gk ? 'gk' : 'ready'),
     look: null,
@@ -670,14 +671,14 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
   // 읽을 때마다 지금 값을 준다(Object.assign 은 getter 를 한 번만 읽어 버린다)
   Object.defineProperty(api, 'act_', { get: () => act });
   // ── IK 준비: 지금 자세의 다리 자리(뿌리 기준) ──
-  const fk = (j) => {
+  const fk = (j, pose = O) => {
     const p = PAR[j];
     if (p < 0) {
-      for (let i = 0; i < 4; i++) G[i] = O.q[i];
-      for (let i = 0; i < 3; i++) W[i] = H0[i] + O.h[i];
+      for (let i = 0; i < 4; i++) G[i] = pose.q[i];
+      for (let i = 0; i < 3; i++) W[i] = H0[i] + pose.h[i];
       return;
     }
-    mul(G, G, p * 4, O.q, j * 4, j * 4);
+    mul(G, G, p * 4, pose.q, j * 4, j * 4);
     rot(a0, G, p * 4, OFF[j][0], OFF[j][1], OFF[j][2]);
     for (let i = 0; i < 3; i++) W[j * 3 + i] = W[p * 3 + i] + a0[i];
   };
@@ -1215,6 +1216,15 @@ export function createAnimator({ joints: J, root, tilt = null, scale = 1.35, gk 
   api.update = update;
   // 공 다루기에 쓰는 자료: 차는 발이 가장 앞에 있을 때 발가락 자리(몸 기준)
   const reachP = new Pose(), saveQ = O.q.slice(), saveH = O.h.slice();
+  // 최종 IK와 관성 보간을 적용한 발끝. 월드 변환 전에 이미 골반 회전과 지연을 포함한다.
+  const toe = V3();
+  api.renderedToe = foot => {
+    const b = 14 + foot * 4;
+    fk(0, api);
+    for (let j = b; j <= b + 3; j++) fk(j, api);
+    for (let i = 0; i < 3; i++) toe[i] = W[(b + 3) * 3 + i];
+    return toe;
+  };
   api.reach = (p, foot) => {
     const sv = saveQ, sh = saveH;
     sv.set(O.q);
@@ -1272,7 +1282,7 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
     R = c.root,
     a = p.act,
     b = S.ball,
-    scale = 1.35 * (R.scale?.y || 1),
+    scale = A.scale * (R.scale?.y || 1),
     v = hypot(p.vx || 0, p.vz || 0),
     asking = S.phase === 'ask' || S.phase === 'var',
     moving = S.phase === 'play' || S.phase === 'kick' || p.run,
@@ -1488,14 +1498,29 @@ export function drive(c, p, S, dt, { ball = null, lefty = false } = {}) {
       r = A.reach(TP % 1, k),
       u = fr(A.phase - TP),
       go_ = ss(0.3, 1.2, s),
-      far = (0.1 + 0.075 * s) * 4 * u * (1 - u) * go_;
+      // 발에 닿기 직전 공이 뒤로 끌리지 않도록 마지막 구간의 상대 속도를 낮춘다.
+      far = (0.1 + 0.075 * s) * 4 * u * (1 - u) * go_ * (1 - 0.38 * ss(0.72, 1, u));
     // 멈춰 있을 때는 발 앞에
     const q = (D.b ??= [r[0], 0.5]),
       e = 1 - exp(-dt * 14);
     q[0] += (r[0] * 0.85 * go_ + (k ? -0.1 : 0.1) * (1 - go_) - q[0]) * e;
     q[1] += (r[2] + 0.13 - q[1]) * e;
     D.on = min(1, (D.on || 0) + dt * 6);
-    put(q[0], 0.21, max(0.34, q[1]) + far, D.on * D.on * (3 - 2 * D.on));
+    const hint = put(q[0], 0.21, max(0.34, q[1]) + far, D.on * D.on * (3 - 2 * D.on));
+    // 발이 앞으로 나오는 짧은 구간에서만 실제 발끝과 공의 표면을 맞춘다.
+    // 골반이 돌아가거나 키가 달라도 발끝이 공 속으로 파고들지 않도록 한다.
+    const near = min(u, 1 - u);
+    if (near < 0.11 && go_ && !a && !A.busy) {
+      const t = A.renderedToe(k), radius = 0.21;
+      const reach = sqrt(max(0, radius ** 2 - (scale * t[1] - radius) ** 2));
+      const x = scale * t[0], z = scale * t[2] + reach;
+      const sx = sin(R.rotation.y), cz = cos(R.rotation.y);
+      const dx = p.x + x * cz + z * sx - hint.x;
+      const dz = p.z - x * sx + z * cz - hint.z;
+      const blend = go_ * (1 - ss(0.015, 0.11, near)) * min(1, 0.14 / max(0.001, hypot(dx, dz)));
+      hint.x += dx * blend;
+      hint.z += dz * blend;
+    }
   }
   if (!own && !wind) D.on = 0;
   return began;

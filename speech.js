@@ -62,6 +62,25 @@ export function speechPower(target, heard) {
   return row[b.length] <= limit ? 1 : 0;
 }
 
+// 제시문에 있는 낱말 번호만 반환한다. 인식한 문장은 화면이나 저장소에 남기지 않는다.
+export function speechFocus(target, heard) {
+  const a = words(target), b = words(heard, a);
+  const parts = target.trim().split(/\s+/);
+  const owners = parts.flatMap((s,i) => words(s).map(()=>i));
+  if (owners.length !== a.length) return [];
+  // 가장 긴 공통 부분 수열로 같은 낱말이 여러 번 나와도 위치를 구분한다.
+  const dp = Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+  for(let i=a.length-1;i>=0;i--) for(let j=b.length-1;j>=0;j--)
+    dp[i][j]=a[i]===b[j]?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1]);
+  const missed = new Set();
+  for(let i=0,j=0;i<a.length;){
+    if(a[i]===b[j]){i++;j++;}
+    else if(j<b.length && dp[i][j+1]>dp[i+1][j])j++;
+    else missed.add(owners[i++]);
+  }
+  return [...missed];
+}
+
 let serial = 0, pending = null;
 export function canSpeak() {
   try { return globalThis.window?.LocalMic?.available() === true; }
@@ -72,7 +91,7 @@ export function cancelListening() {
   pending?.('cancelled');
 }
 
-export function listen(englishText, onStart = () => {}) {
+export function listen(englishText, onStart = () => {}, onFocus = null) {
   cancelListening();
   if (!canSpeak() || !words(englishText).length) return Promise.resolve({status:'unavailable',power:0});
   const id = ++serial;
@@ -95,6 +114,7 @@ export function listen(englishText, onStart = () => {}) {
           return;
         case 'result': {
           const power = speechPower(englishText, detail.text);
+          if (onFocus && power < 2) onFocus(speechFocus(englishText, detail.text));
           finish(['miss','partial','match'][power], power);
           return;
         }
