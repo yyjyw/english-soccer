@@ -91,7 +91,7 @@ export function cancelListening() {
   pending?.('cancelled');
 }
 
-export function listen(englishText, onStart = () => {}, onFocus = null) {
+export function listen(englishText, onStart = () => {}, onFocus = null, onLoading = null) {
   cancelListening();
   if (!canSpeak() || !words(englishText).length) return Promise.resolve({status:'unavailable',power:0});
   const id = ++serial;
@@ -109,6 +109,7 @@ export function listen(englishText, onStart = () => {}, onFocus = null) {
     function receive({detail}) {
       if (detail?.id !== id) return;
       switch(detail.status) {
+        case 'loading': onLoading?.(); return;
         case 'ready':
           onStart();
           return;
@@ -118,7 +119,7 @@ export function listen(englishText, onStart = () => {}, onFocus = null) {
           finish(['miss','partial','match'][power], power);
           return;
         }
-        case 'cancelled': case 'unavailable': case 'denied': case 'miss': case 'timeout':
+        case 'audio': case 'model': case 'cancelled': case 'unavailable': case 'denied': case 'miss': case 'timeout':
           finish(detail.status);
           return;
         default: finish('error');

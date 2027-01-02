@@ -54,14 +54,15 @@ node tools/build.mjs --android
 echo "3/5 앱 틀과 자바 코드"
 rm -rf "$W"
 mkdir -p "$W/classes" "$W/dex"
+source tools/apk/offline.sh
 "$AAPT2" compile --dir "$SRC/res" -o "$W/res.zip"
 "$AAPT2" link -I "$ANDROID" --manifest "$SRC/AndroidManifest.xml" -o "$W/base.apk" \
   --min-sdk-version $MIN --target-sdk-version $TARGET --version-code "$versionCode" --version-name "$versionName" \
   --java "$W/gen" "$W/res.zip"
-javac -nowarn -Xlint:-options -encoding UTF-8 --release 8 -classpath "$ANDROID" -d "$W/classes" \
+javac -nowarn -Xlint:-options -encoding UTF-8 --release 8 -classpath "$ANDROID:$W/vosk.jar:$W/jna.jar" -d "$W/classes" \
   $(find "$SRC/java" "$W/gen" -name '*.java')
 java -cp "$CACHE/r8.jar" com.android.tools.r8.D8 --release --min-api $MIN --lib "$JDK" --lib "$ANDROID" --output "$W/dex" \
-  $(find "$W/classes" -name '*.class')
+  "$W/vosk.jar" "$W/jna.jar" $(find "$W/classes" -name '*.class')
 
 echo "4/5 서명 열쇠"
 KEY="$KEY_DIR/english-soccer.p12"
@@ -79,7 +80,7 @@ fi
 echo "5/5 묶고 서명하고 확인하기"
 OUT="build/english-soccer-$versionName.apk"
 java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 --add-exports java.base/sun.security.x509=ALL-UNNAMED --add-exports java.base/sun.security.pkcs=ALL-UNNAMED \
-  -cp "$CACHE/apksig.jar" tools/apk/Pack.java "$W/base.apk" "$W/dex/classes.dex" build/android-web "$OUT" "$KEY" "$PASS"
+  -cp "$CACHE/apksig.jar" tools/apk/Pack.java "$W/base.apk" "$W/dex/classes.dex" build/android-web "$OUT" "$KEY" "$PASS" "$W/extra"
 "$AAPT2" dump badging "$OUT" | grep -E "^package|^application-label:|^sdkVersion|^targetSdk|permission" || true
 permissions=$("$AAPT2" dump permissions "$OUT" | grep -oE 'android\.permission\.[A-Za-z0-9_]+' || true)
 if [ "$permissions" != android.permission.RECORD_AUDIO ]; then

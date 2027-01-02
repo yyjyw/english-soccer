@@ -50,6 +50,13 @@ await p.addInitScript(() => {
     available:()=>true, cancel(){},
     start(id){
       const emit=(status,text='')=>dispatchEvent(new CustomEvent('localmic',{detail:{id,status,text}}));
+      setTimeout(()=>emit('loading'),5);
+      if(document.getElementById('micNote')){
+        if(!window.triedMic){window.triedMic=true;setTimeout(()=>emit('denied'),30);return;}
+        setTimeout(()=>emit('ready'),25);
+        setTimeout(()=>emit('result','jake is going to the garden'),360);
+        return;
+      }
       setTimeout(()=>emit('ready'),25);
       const prompt=SG.q[7].speak;
       const trial=window.trial=(window.trial||0)+1;
@@ -128,6 +135,15 @@ try {
   await tap('[data-x=q]');
   if(await p.evaluate(()=>!!document.querySelector('#modelTools')||!SG.st.ball.visible))bad.push('선수 카드 종료 실패');
   await tap('[data-m=ear]');
+  await shot('app-ear');
+  await tap('[data-x=testmic]');
+  await tap('[data-x=mic]');
+  await p.waitForFunction(()=>document.getElementById('micNote')?.textContent.includes('권한'),null,{timeout:3000});
+  await tap('[data-x=mic]');
+  await p.waitForFunction(()=>document.getElementById('micNote')?.textContent.includes('성공'),null,{timeout:3000});
+  await shot('app-mic');
+  await tap('[data-x=q]');
+  console.log('경기 전 마이크 확인 · 권한 거절 및 재시도 통과 (모의 응답)');
   await tap('[data-x=book]');
   await tap('[data-season="3"]');
   await tap('[data-slower="0"]');

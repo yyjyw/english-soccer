@@ -55,6 +55,11 @@ public class Pack {
             z.setLevel(9);
             for (ZipEntry e : Collections.list(zf.entries())) add(z, e.getName(), zf.getInputStream(e).readAllBytes());
             add(z, "classes.dex", Files.readAllBytes(dex));
+            Path extra = Path.of(a[6]);
+            try (Stream<Path> files = Files.walk(extra)) {
+                for (Path f : files.filter(Files::isRegularFile).sorted().collect(Collectors.toList()))
+                    add(z, extra.relativize(f).toString().replace(File.separatorChar, '/'), Files.readAllBytes(f));
+            }
             List<Path> fs;
             try (Stream<Path> s = Files.walk(web)) { fs = s.filter(Files::isRegularFile).sorted().collect(Collectors.toList()); }
             for (Path f : fs) add(z, "assets/web/" + web.relativize(f).toString().replace('\\', '/'), Files.readAllBytes(f));

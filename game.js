@@ -856,6 +856,60 @@ const shotOf = (n, how) =>
   how === 'head' && n > 1 ? '오버헤드 킥' : n === 1 && how === 'head' ? '헤딩 슛' : n === 1 && how === 'fk' ? '감아 차기' : CHAIN[n].ko;
 /* 슛 한 번의 문제 풀이. 맞힐 때마다 지금 찰지 더 모을지 고른다.
    돌려주는 값: {n 연속 정답 수, fast 첫 문제를 빨리 맞힘, stolen} */
+const micHint=status=>({
+  denied:'설정 → 애플리케이션 → 영어 축구 대결 → 권한에서 마이크를 허용해 주세요.',
+  audio:'마이크를 열 수 없어요. 다른 녹음 앱을 닫고 마이크 접근을 켜 주세요.',
+  model:'앱의 영어 인식기를 준비하지 못했어요. 저장 공간을 확인하고 앱을 다시 열어 주세요.',
+  unavailable:'이 기기에서 마이크를 찾지 못했어요.',
+  timeout:'말소리가 들리지 않았어요. 마이크 접근을 확인하고 다시 말해 보세요.',
+  miss:'문장이 잘 들리지 않았어요. 천천히 다시 말해 보세요.',
+})[status]||'인식을 마치지 못했어요. 다시 시도해 주세요.';
+
+let micBusy=false;
+async function recordPhrase(phrase,status,focus) {
+  stopVoice();
+  micBusy=true;
+  sound.hush(true);
+  status.textContent='마이크를 준비하고 있어요…';
+  try {
+    return await listen(phrase,
+      ()=>{status.textContent='지금 문장 전체를 말해 보세요!';},
+      focus,
+      ()=>{status.textContent='앱 안의 영어 인식기를 열고 있어요. 잠시 기다려 주세요.';});
+  } finally {
+    micBusy=false;
+    sound.hush(document.hidden);
+  }
+}
+
+// 경기 시작 전에도 실제 게임과 같은 인식 경로를 확인할 수 있다.
+async function tryMic(){
+  const phrase='Jake is going to the garden.';
+  stopVoice();
+  P(`<section class="echo"><h2>마이크 확인</h2>
+    <p lang="en">${phrase}</p>
+    <div id="micNote" role="status">말하기 시작을 누르고 안내가 나오면 문장을 읽어 보세요.</div>
+    <div class="chs"><button data-x="q">닫기</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic">말하기 시작</button></div>
+    <small>앱에 영어 인식기가 들어 있어요. 음성과 인식한 문장은 저장하지 않아요.</small></section>`);
+  const status=$('micNote'), panel=$('panel');
+  for(;;){
+    const b=await click('[data-x]');
+    if(!b||b.dataset.x==='q')break;
+    if(b.dataset.x==='model'){speak(phrase,.76);continue;}
+    const close=panel.querySelector('[data-x=q]');
+    close.onclick=cancelListening;
+    for(const el of panel.querySelectorAll('button'))el.disabled=el!==close;
+    const result=await recordPhrase(phrase,status);
+    if(!status.isConnected||result.status==='cancelled')break;
+    close.onclick=null;
+    for(const el of panel.querySelectorAll('button'))el.disabled=false;
+    status.textContent=result.power===2?'마이크 확인 성공! 문장이 일치해요.':
+      result.power===1?'말소리가 들렸어요. 문장을 한 번 더 읽어 보세요.':micHint(result.status);
+    b.textContent='다시 말하기';
+  }
+  stopVoice();
+}
+
 // Speech is only armed after the child explicitly starts a turn.
 async function echoShot(phrase,n) {
   const g=G, parts=phrase.trim().split(/\s+/);
@@ -873,7 +927,7 @@ async function echoShot(phrase,n) {
       <div role="status" id="echoNote">${note}</div>
       ${chunk&&set.voice&&chunk!==phrase?`<button data-x="chunk" class="echoPart">구간 듣기 · <span lang="en">${esc(chunk)}</span></button>`:''}
       <div class="chs"><button data-x="fire">${earned?'파워 슛 차기':'그대로 차기'}</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic" ${tried?"data-retry":""}>${tried?'다시 말하기':'말하기 시작'}</button></div>
-      <small>마이크는 선택이에요. 기기 안에서 영어를 인식하고 음성은 저장하지 않아요.</small></section>`);
+      <small>앱에 영어 인식기가 들어 있어요. 마이크는 선택이며 음성은 저장하지 않아요.</small></section>`);
     const b=await click('[data-x]');
     if(!b||G!==g||b.dataset.x==='fire'){stopVoice();return fire();}
     if(b.dataset.x==='model'||b.dataset.x==='chunk'){
@@ -888,7 +942,7 @@ async function echoShot(phrase,n) {
       if(el.dataset.x==='fire')el.onclick=cancelListening;
       else el.disabled=true;
     }
-    const result=await listen(phrase,()=>{status.textContent='지금 문장 전체를 말해 보세요!';},indices=>{focus=indices;});
+    const result=await recordPhrase(phrase,status,indices=>{focus=indices;});
     if(G!==g)return;
     if(result.status==='cancelled')return fire();
     tried=true;
@@ -907,7 +961,7 @@ async function echoShot(phrase,n) {
     }
     if(result.power===1||result.status==='miss'){
       note=(earned?'파워 슛 확보! ':'')+(focus.length?'밑줄 친 부분에 집중해서 문장 전체를 말해 보세요.':'화면의 낱말만 순서대로 말해 보세요.');
-    }else note=({denied:'마이크 권한이 꺼져 있어요. 그대로 차도 괜찮아요.',unavailable:'기기 내 영어 음성 인식을 사용할 수 없어요. 영어 팩을 확인해 주세요.',timeout:'말소리가 들리지 않았어요. 다시 해 볼까요?'})[result.status]||'인식을 마치지 못했어요. 다시 하거나 그대로 찰 수 있어요.';
+    }else note=micHint(result.status);
   }
 }
 async function duel(t, how = 'shot', far = false) {
@@ -3173,7 +3227,7 @@ document.addEventListener('visibilitychange', () => {
     stopVoice();
     if (mode === 'match' && !paused && $('panel').hidden) $('pause').click();
     sound.hush(true);
-  } else sound.hush(false);
+  } else sound.hush(micBusy);
 });
 /* 연습: 축구 동작을 하나씩 직접 해 본다 */
 // 수업도 실제 경기와 같은 물리 계산과 화면을 쓴다.
@@ -3643,7 +3697,7 @@ async function listeningRoom(key=set.lg){
   let points=0;
   const leave=()=>{stopVoice(); hideP(); toMenu();};
   for(const [i,c] of cards.entries()){
-    P(`<div class="phead"><h2>${key}판 · 경기 영어 ${i+1} / ${cards.length}</h2><button data-x="book">표현집 60</button><button data-x="q">닫기</button></div>
+    P(`<div class="phead"><h2>${key}판 · 경기 영어 ${i+1} / ${cards.length}</h2>${canSpeak()?'<button data-x="testmic">마이크 확인</button>':''}<button data-x="book">표현집 60</button><button data-x="q">닫기</button></div>
     <div class="ear"><small>${stage.title} · 맞힌 표현 ${points}개</small>
     <h2 id="phrase" lang="en">${set.voice?'듣고 뜻을 골라요':esc(c.en)}</h2>
     <div class="row">${set.voice?'<button data-x="repeat">다시 듣기</button><button data-x="slow">천천히</button><button data-x="text">영어 보기</button>':''}</div>
@@ -3655,6 +3709,7 @@ async function listeningRoom(key=set.lg){
       const b=await click('[data-x],[data-answer]');
       const x=b.dataset.x;
       if(x==='q')return leave();
+      if(x==='testmic'){await tryMic();return listeningRoom(key);}
       if(x==='book')return phraseBook(Math.floor((Number(key)-1)/5));
       if(x==='next')break;
       if(x==='repeat'||x==='slow'){speak(c.en,x==='slow'?0.68:0.91);continue;}

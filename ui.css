@@ -3019,3 +3019,9 @@ body.touch .keys {
   max-width:34vw;
   text-align:left;
 }
+#micNote {font-weight:600;line-height:1.45;margin:8px auto}
+@media(max-width:700px) {
+  .phead:has([data-x=testmic]) {flex-wrap:wrap;gap:5px}
+  .phead:has([data-x=testmic]) button {padding-inline:9px;font-size:14px}
+  .phead:has([data-x=testmic]) h2 {min-width:130px}
+}
