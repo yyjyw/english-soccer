@@ -37,7 +37,7 @@ function receiver(state, ball) {
 export function createMatchFramer() {
   const out = {}, focus = [];
   return (mode, aspect, S, b, speed, zoom = 1) => {
-    if(mode==='drive')return driveFrame(out,aspect,b,speed,S?.flip||1);
+    if(mode==='drive')return driveFrame(out,aspect,b,speed,S?.flip||1,S?.goalQuiz);
     const [distance, elev, angle, lag] = SHOTS[cameraMode(mode)],
       portrait = aspect < 1,
       wide = mode === 'wide', close = mode === 'action',
@@ -47,7 +47,7 @@ export function createMatchFramer() {
       leadX = clamp(speed.x * lag, -5.5, 5.5),
       leadZ = clamp(speed.z * lag, -3, 3),
       extra = wide ? 1 : max(0.87, zoom) + rush * 0.14 + airborne * 0.035,
-      base = distance * extra * (portrait && !wide ? 1.14 : 1),
+      base = distance * (S?.goalQuiz ? (wide ? 1.13 : 1.28) : 1) * extra * (portrait && !wide ? 1.14 : 1),
       half = tan(angle * PI / 360) * max(1, (portrait ? 1.32 : 1.6) / aspect),
       y = 0.8 + airborne;
     let left = b.x, right = b.x, far = b.z, near = b.z;

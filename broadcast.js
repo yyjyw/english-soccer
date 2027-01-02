@@ -14,10 +14,10 @@ export function relativeStick(x,z,rx,rz) {
 }
 
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
-export function driveFrame(out,aspect,b,speed,sign) {
+export function driveFrame(out,aspect,b,speed,sign,openPitch=false) {
   const air=clamp(b.y-.4,0,5);
   const pace=clamp(Math.hypot(speed.x,speed.z)/22,0,1);
-  const d=11.2+3.6*pace+air*.72+(aspect<1?3:0);
+  const d=(openPitch?15.2:11.2)+3.6*pace+air*.72+(aspect<1?3:0);
   const yaw=clamp(-b.z*.013,-.37,.37);
   const ux=sign*Math.cos(yaw),uz=Math.sin(yaw);
   const x=b.x+clamp(speed.x*.18,-3.2,3.2);
@@ -26,10 +26,10 @@ export function driveFrame(out,aspect,b,speed,sign) {
   // Track just outside the runner’s shoulder so the boots and ball stay apart.
   out.px=x-d*ux-uz*1.95;
   out.pz=z-d*uz+ux*1.95;
-  out.py=6.2+pace*1.6+air*.9+back*6.4;
-  out.x=x+ux*2.5;
+  out.py=(openPitch?8.8:6.2)+pace*1.6+air*.9+back*6.4;
+  out.x=x+ux*(openPitch?4:2.5);
   out.y=.8+air*.65;
-  out.z=z+uz*2.5;
+  out.z=z+uz*(openPitch?4:2.5);
   out.fov=aspect<1?64:42+pace*4+back*6;
   out.lag=.18;
   return out;

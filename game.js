@@ -6,7 +6,7 @@ import {MEMBERS,teamNames,CAP_SLOT,starters,bench,substitute} from './squad.js';
 import {drawCrest} from './clubs.js';
 import {frameDelta,relativeStick} from './broadcast.js';
 import {canSpeak,listen,cancelListening} from './speech.js';
-import {updateCall,consumeCall} from './runs.js';
+import {updateCall} from './runs.js';
 import {narrate,stopVoice} from './voice.js';
 // 화면 흐름: 메뉴 → 경기(전반, 하프타임, 후반) 또는 승부차기 → 문제 → 결과
 import { createStage, TEAMCOL } from './stage.js';
@@ -33,7 +33,7 @@ import {
 import * as SIM from './sim.js';
 import { SQUAD, POS, BASE } from './squad.js';
 import { KEY, TASK, loadSave, today, bump, grow, level, playRound, standing, ROUND, cupNow, cupWin } from './progress.js';
-import { H, snap, settle, lerpA, lerpView, dream, dreamStep, gate, mayAsk, CHAIN, chainQ, gauge, css } from './flow.js';
+import { H, snap, settle, lerpA, lerpView, dream, dreamStep, css } from './flow.js';
 import { SFX, sound } from './se.js';
 let bank = null;
 try {
@@ -44,15 +44,15 @@ let UX = {};
 try {
   UX = await import('./ui.js');
 } catch {}
-const chainBar = (n, fresh) => (UX.chainHTML ? UX.chainHTML(n) : gauge(n, fresh));
+
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
 Object.assign(LINE, {
   power: [
-    ['Two in a row! Here comes a power shot!', '두 문제 연속 정답! 파워 슛이 갑니다!'],
+    ['Here comes a power shot!', '파워 슛이 갑니다!'],
     ['{n} hits it with full power!', '{n}, 온 힘을 다해 찼어요!'],
   ],
   legend: [
-    ['Three in a row! It’s a legend shot!', '세 문제 연속 정답! 전설 슛!'],
+    ['It’s a legend shot!', '전설 슛!'],
     ['From this far? Watch this!', '이렇게 멀리서요? 잘 보세요!'],
   ],
   far: [
@@ -71,9 +71,9 @@ Object.assign(LINE, {
   ],
 });
 Object.assign(BADGE, {
-  power: ['Power Shot', '파워 슛 골', '두 문제를 연달아 맞히고 골 넣기'],
-  legend: ['Legend Shot', '전설 슛 골', '세 문제를 연달아 맞히고 골 넣기'],
-  over: ['Bicycle Kick', '오버헤드 골', '크로스를 받아 두 문제를 연달아 맞히기'],
+  power: ['Power Shot', '파워 슛 골', '말하기 파워 슛으로 골 넣기'],
+  legend: ['Legend Shot', '전설 슛 골', '울트라 슛으로 골 넣기'],
+  over: ['Bicycle Kick', '오버헤드 골', '크로스를 오버헤드 킥으로 연결해 득점'],
   var: ['No Foul!', '파울 취소', '영어 찬스로 파울 취소하기'],
   combo: ['Combo Five', '다섯 콤보', '한 경기에서 다섯 문제 연속 정답'],
   cup: ['Cup Winners', '컵 우승', '컵에서 세 번 이기기'],
@@ -184,8 +184,8 @@ function drawMenu() {
   seg('s-mode', 'mode', [
     ['league', '리그 도전', '혼자서 스무 팀과 차례로'],
     ['two', '둘이서 경기', '한 화면에서 실시간 대결'],
-    ['pk1', '혼자 승부차기', '차고, 듣고 막기'],
-    ['pk', '둘이서 승부차기', '번갈아 문제 풀고 슛'],
+    ['pk1', '혼자 승부차기', '차고, 방향을 골라 막기'],
+    ['pk', '둘이서 승부차기', '번갈아 슛 · 맞히면 득점'],
   ]);
   seg('s-age','age',Object.entries(AGES).map(([k,v])=>[k,v.ko]));
   seg('s-hard', 'hard', [
@@ -731,19 +731,12 @@ const qTime = (q, opts) =>
   (G?.kind==="league"?match.time:1)*(6500 + 60 * q[0].length + 35 * opts.join('').length + (q[7]?.say ? 2800 + 75 * q[7].say.length : 0) + (q[6] ? 1200 : 0)) *
   (G?.kind === 'drill' || easy() ? 1.6 : HARD[hd()].time);
 /* 문제 한 개. 듣기 문제는 글을 나중에 보여 주고, 힌트는 오답 두 개를 지운다
-   how: shot chain2 chain3 head fk pen var steal review, n: 지금까지 모은 연속 정답 */
+   실전에서는 골인 뒤 한 번만 묻는다. */
 const HEAD = {
-  shot: '맞히면 슛!',
-  chain2: '한 번 더 맞히면 파워 슛!',
-  chain3: '마지막 하나! 맞히면 전설 슛!',
-  head: '맞히면 헤딩 슛',
-  fk: '맞히면 감아 차기',
-  pen: '맞히면 찰 곳을 고릅니다',
-  var: '영어 찬스! 맞히면 파울 취소',
-  steal: '기회! 남은 답에서 고르면 공을 빼앗아요',
+  confirm: '골망을 흔들었어요! 맞히면 득점',
   review: '다시 풀어 볼까요?',
 };
-async function ask(t, q, opts, { how = 'shot', n = 0, gone = null } = {}) {
+async function ask(t, q, opts, { how = 'confirm' } = {}) {
   ask.q = q;
   const X = q[7] || {},
     nm = turn(t),
@@ -751,11 +744,9 @@ async function ask(t, q, opts, { how = 'shot', n = 0, gone = null } = {}) {
     short = opts.every((o) => o.length < 17),
     W = kid ? wordy : esc,
     h0 = G.hint,
-    rev = how === 'review',
-    chain = ['shot', 'chain2', 'chain3', 'head', 'fk'].includes(how);
-  if (chain) SFX.charge(n + 1);
-  P(`<div class="qh">${rev ? '' : tag(t)}<b>${nm && gone == null && !rev ? `${esc(nm)} 차례! ` : ''}${HEAD[how]}</b><span class="sp"></span>${set.voice ? `<button class="tl" data-r>${X.say ? '다시 듣기' : '읽어 주기'}</button>` : ''}${X.ko ? '<button class="tl" data-k>우리말</button>' : ''}${gone == null && h0 > 0 ? `<button class="tl" data-hint>코치 힌트 ${h0}</button>` : ''}</div>${chain ? `<div class="cgw">${chainBar(n)}</div>` : ''}
-   <div class="qb">${X.pic || ''}<div><p class="q" lang="en">${W(q[0])}</p>${X.say ? `<p class="q" id="qs" lang="en" ${set.voice ? 'hidden' : ''}>“${W(X.say)}”</p>` : ''}<p class="qko" id="qk" hidden>${esc(X.ko || '')}</p></div></div><div class="opts ${short ? 'short' : ''}">${opts.map((o, i) => `<button data-o="${i}" lang="en" class="${i === gone ? 'x' : ''}" ${i === gone ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>`);
+    rev = how === 'review';
+  P(`<div class="qh">${rev ? '' : tag(t)}<b>${nm && !rev ? `${esc(nm)} 차례! ` : ''}${HEAD[how]}</b><span class="sp"></span>${set.voice ? `<button class="tl" data-r>${X.say ? '다시 듣기' : '읽어 주기'}</button>` : ''}${X.ko ? '<button class="tl" data-k>우리말</button>' : ''}${h0 > 0 ? `<button class="tl" data-hint>코치 힌트 ${h0}</button>` : ''}</div>
+   <div class="qb">${X.pic || ''}<div><p class="q" lang="en">${W(q[0])}</p>${X.say ? `<p class="q" id="qs" lang="en" ${set.voice ? 'hidden' : ''}>“${W(X.say)}”</p>` : ''}<p class="qko" id="qk" hidden>${esc(X.ko || '')}</p></div></div><div class="opts ${short ? 'short' : ''}">${opts.map((o, i) => `<button data-o="${i}" lang="en">${esc(o)}</button>`).join('')}</div>`);
   const right = opts.indexOf(q[1]),
     bs = [...$('panel').querySelectorAll('[data-o]')],
     rd = () => speak(readQ(q), 0.85);
@@ -776,7 +767,7 @@ async function ask(t, q, opts, { how = 'shot', n = 0, gone = null } = {}) {
         const s = $('qs');
         if (s && bs[0].isConnected) s.hidden = false;
       },
-      (gone != null ? 0 : 9000) / FAST,
+      9000 / FAST,
     );
   for (;;) {
     const b = await click('[data-o],[data-r],[data-k],[data-hint]');
@@ -796,7 +787,7 @@ async function ask(t, q, opts, { how = 'shot', n = 0, gone = null } = {}) {
     else {
       G.hint--;
       b.remove();
-      shuf(bs.map((_, k) => k).filter((k) => k !== right && k !== gone))
+      shuf(bs.map((_, k) => k).filter((k) => k !== right))
         .slice(0, 2)
         .forEach((k) => {
           bs[k].disabled = true;
@@ -809,21 +800,18 @@ async function ask(t, q, opts, { how = 'shot', n = 0, gone = null } = {}) {
   const ok = i === right;
   bs.forEach((b) => (b.disabled = true));
   if (bs[i]) bs[i].className = ok ? 'o' : 'x';
-  if (!ok && (i < 0 || gone != null)) bs[right].className = 'o';
+  if (!ok) bs[right].className = 'o';
   ok ? SFX.ok() : SFX.no();
-  if (chain && ok) {
-    $('panel').querySelector('.cgw').innerHTML = chainBar(n + 1, 1);
-  }
   if (!rev) tally(t, ok);
   if (ok && G.S && !rev) heat(G.S, t, fast ? 0.28 : 0.16);
-  if (turn(t) && gone == null) G.tn[t] = (G.tn[t] || 0) + 1;
+  if (turn(t)) G.tn[t] = (G.tn[t] || 0) + 1;
   const m = set.miss;
   if (ok) {
     if (m[q[0]]) {
       if (--m[q[0]] < 1) delete m[q[0]];
       if (t === 0) goalUp('miss');
     }
-  } else if (gone == null) {
+  } else {
     m[q[0]] = 2;
     if (!rev) G.miss.push(q);
   }
@@ -852,10 +840,6 @@ function tally(t, ok) {
   } else G.combo[t] = 0;
   score();
 }
-const shotOf = (n, how) =>
-  how === 'head' && n > 1 ? '오버헤드 킥' : n === 1 && how === 'head' ? '헤딩 슛' : n === 1 && how === 'fk' ? '감아 차기' : CHAIN[n].ko;
-/* 슛 한 번의 문제 풀이. 맞힐 때마다 지금 찰지 더 모을지 고른다.
-   돌려주는 값: {n 연속 정답 수, fast 첫 문제를 빨리 맞힘, stolen} */
 const micHint=status=>({
   denied:'설정 → 애플리케이션 → 영어 축구 대결 → 권한에서 마이크를 허용해 주세요.',
   audio:'마이크를 열 수 없어요. 다른 녹음 앱을 닫고 마이크 접근을 켜 주세요.',
@@ -926,7 +910,7 @@ async function echoShot(phrase,n) {
       <p lang="en">${prompt}</p>
       <div role="status" id="echoNote">${note}</div>
       ${chunk&&set.voice&&chunk!==phrase?`<button data-x="chunk" class="echoPart">구간 듣기 · <span lang="en">${esc(chunk)}</span></button>`:''}
-      <div class="chs"><button data-x="fire">${earned?'파워 슛 차기':'그대로 차기'}</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic" ${tried?"data-retry":""}>${tried?'다시 말하기':'말하기 시작'}</button></div>
+      <div class="chs"><button data-x="fire">${earned?'파워 저장':'건너뛰기'}</button>${set.voice?'<button data-x="model">천천히 듣기</button>':''}<button class="go" data-x="mic" ${tried?"data-retry":""}>${tried?'다시 말하기':'말하기 시작'}</button></div>
       <small>앱에 영어 인식기가 들어 있어요. 마이크는 선택이며 음성은 저장하지 않아요.</small></section>`);
     const b=await click('[data-x]');
     if(!b||G!==g||b.dataset.x==='fire'){stopVoice();return fire();}
@@ -964,150 +948,56 @@ async function echoShot(phrase,n) {
     }else note=micHint(result.status);
   }
 }
-async function duel(t, how = 'shot', far = false) {
-  const g = G,
-    one = how === 'pen' || G.kind === 'drill',
-    top = one ? 1 : how === 'head' ? 2 : 3;
-  let n = 0,
-    fast = false;
-  if (how === 'head' || (how === 'pen' && G.kind !== 'pk' && !G.pk)) big(how === 'head' ? '헤딩!' : '페널티 킥!', 1);
-  G.pow[t] = 0;
-  score();
-  const me = G.S.ask?.k ?? G.sh?.k,
-    // 2연속이면 꼭 들어가는 자리인가(우리 진영에서는 3연속이어야 한다)
-    sure2 = how === 'head' || (G.S.ask?.sure2 ?? true);
-  for (;;) {
-    const kind = n ? chainQ(n) : how,
-      q = getQ(how === 'pen' ? 'pen' : chainQ(n)),
-      opts = shuf(q.slice(1, 5)),
-      a = await ask(t, q, opts, { how: kind, n });
-    if (G !== g) return;
-    if (!a.ok) {
-      // 둘이서 할 때만, 첫 문제를 틀리면 상대가 남은 답으로 공을 빼앗을 기회를 얻는다
-      let b = null;
-      if (!n && !G.ai && !easy()) {
-        b = await ask(1 - t, q, opts, { how: 'steal', gone: a.i });
-        if (G !== g) return;
+async function goalQuestion(t, bonus) {
+  const g = G, q = getQ('shot');
+  const answer = await ask(t, q, shuf(q.slice(1, 5)), { how: 'confirm' });
+  if (G !== g) return false;
+  const phrase = q[7]?.speak;
+  if (bonus && answer.ok && phrase && canSpeak()) {
+    P('<h2>정답! 골 인정</h2><div class="chs"><button class="go" data-x="nextgoal">바로 계속</button><button data-x="echo">말하기로 다음 슛 강화</button></div>');
+    const choice = click('[data-x]');
+    const finish = res;
+    const id = setTimeout(() => {
+      if (res === finish) { res = null; finish(null); }
+    }, 2400);
+    const button = await choice;
+    clearTimeout(id);
+    if (G !== g) return false;
+    if (button?.dataset.x === 'echo') {
+      const power = await echoShot(phrase, 1);
+      if (G !== g) return false;
+      if (power?.n > 1) {
+        (g.S.nextShot ??= [0, 0])[t] = power.n;
+        g.pow[t] = power.n;
       }
-      const stolen = !!b?.ok && how !== 'fk' && how !== 'pen';
-      G.block = !b || b.ok;
-      const [en, ko] = a.i < 0 ? ['Time is up!', '시간이 끝났어요!'] : pick(TRY),
-        T = stolen
-          ? '공이 상대에게 넘어갑니다.'
-          : n
-            ? `괜찮아요, 모은 힘으로 ${shotOf(n, how)}!`
-            : how === 'pen'
-              ? '이번에는 약하게 찹니다.'
-              : '이번에는 약한 슛이 됩니다.';
-      P(
-        `<div class="qh">${tag(t)}<b><span lang="en">${en}</span> ${ko} ${T}</b></div>${n ? chainBar(n) : ''}<p class="q" lang="en" style="margin-bottom:4px">${wordy(full(q))}</p><p>${esc(q[5])}</p>`,
-      );
-      speak(full(q), 0.88);
-      await next(stolen ? '계속하기' : '슛!');
-      return { n, fast: false, stolen };
     }
-    n++;
-    if (!one) st.charge?.(me, n);
-    G.pow[t] = n;
-    score();
-    if (n === 1) fast = a.fast;
-    const [en, ko] = n === 1 && fast ? ['Lightning fast!', '번개 정답!'] : pick(YES);
-    if (n >= top) {
-      speak(`${en} ${full(q)}`, 0.95);
-      if (one) {
-        P(
-          `<div class="qh">${tag(t)}<b><span lang="en">${en}</span> ${ko} ${how === 'pen' ? '이제 찰 곳을 고르세요.' : ''}</b></div><p class="q" lang="en" style="margin-bottom:4px">${wordy(full(q))}</p><p>${esc(q[5])}</p>`,
-        );
-        await wait(1300);
-      }
-      return { n, fast };
-    }
-    const phrase=how==='shot'&&q[7]?.speak;
-    const echo=phrase&&canSpeak()?'<button data-x="echo" class="echoBtn">말하기 슛<small>문장을 따라 하면 울트라 슛!</small></button>':'';
-    const more = shotOf(n + 1, how),
-      tip1 =
-        n === 1
-          ? far
-            ? '골대가 멀어서 막힐 수 있어요'
-            : how === 'shot'
-              ? '골대가 가까워요, 구석을 노리세요'
-              : '구석을 노려 차세요'
-          : sure2
-            ? '이대로 차면 골'
-            : '우리 진영이라 막힐 수 있어요',
-      tip2 = n === 1 ? (sure2 ? '맞히면 여기서 차도 골' : '더 세고 멀리 날아가요') : '경기장 어디서 차도 골';
-    // 더 모으는 것이 도움이 될 때 그 단추를 눈에 띄게 한다
-    P(
-      `<div class="qh">${tag(t)}<b><span lang="en">${en}</span> ${ko}</b></div>${chainBar(n, 1)}<div class="chs"><button data-x="shoot" class="${(n === 1 && far) || (n === 2 && !sure2) ? '' : 'go'}">지금 차기<small>${shotOf(n, how)}, ${tip1}</small></button><button data-x="more" class="more">한 문제 더<small>${more}, ${tip2}</small></button>${echo}</div><p lang="en" style="margin:0">${wordy(full(q))} <span lang="ko">${esc(q[5])}</span></p>`,
-    );
-    if(set.auto&&q[7]?.speak)speak(q[7].speak,.88);
-    else speak(en, 1);
-    const b = await click('[data-x]');
-    if (G !== g) return;
-    if (b?.dataset.x==='echo')return echoShot(phrase,n);
-    if (!b || b.dataset.x !== 'more') return { n, fast };
   }
+  hideP();
+  return answer.ok;
 }
-/* 파울 영어 찬스(VAR): 심판이 멈추고, 맞히면 파울이 없던 일이 된다 */
-async function varTime() {
+
+async function checkNet() {
+  const g = G, S = g.S, pending = S.pendingGoal;
   busy = true;
-  const g = G,
-    S = G.S,
-    v = S.var,
-    t = v.t,
-    f = S.P[v.k];
-  const done = (ok) => {
-    SIM.resolveVar(S, ok);
-    if (G.vv) {
-      G.vv = null;
-      st.CAM.match(S.ball.x, S.ball.z);
-      st.CAM.cut();
-    }
-    busy = false;
-  };
-  if (!human(t)) return done(false);
-  // 방금 문제를 풀었으면 또 묻지 않고 넘어가 준다
-  if (!mayAsk(G.gate, 'var', S.T || 0, S.half)) {
-    big('경기 계속!', 1);
-    return done(true);
-  }
-  G.vv = { f, t0: 0 };
-  SFX.whistle(1);
-  SFX.var();
-  crowdBed(0.02);
-  big('영어 찬스', 1, '#ffd54a');
-  say('var', { k: v.k });
-  await wait(1500);
+  freeAll();
+  st.cine?.stop();
+  G.shooter = null;
+  slow = 1;
+  caption('');
+  tipOff();
+  crowdBed(.025);
+  await wait(440);
   if (G !== g) return;
-  if (UX.varHTML && !G.vars && !G.vno) {
-    P(UX.varHTML({ name: PL(v.k).name, pen: v.pen, card: v.card }));
-    await click('[data-x]');
-    if (G !== g) return;
-  }
-  const q = getQ('var'),
-    a = await ask(t, q, shuf(q.slice(1, 5)), { how: 'var' });
+  const correct = await goalQuestion(pending.t, true);
   if (G !== g) return;
-  G.gate.last = S.T || 0;
-  if (a.ok) {
-    hideP();
-    SFX.whistle(1);
-    big('No foul!', 0, '#1fbf75');
-    say('varOk');
-    if (t === 0) award('var');
-    G.vars++;
-    await wait(1100);
-  } else {
-    P(
-      `<div class="qh">${tag(t)}<b><span lang="en">Never mind!</span> 괜찮아요. ${v.pen ? '골키퍼가 막아 줄 거예요.' : '다시 막으면 돼요.'}</b></div><p class="q" lang="en" style="margin-bottom:4px">${wordy(full(q))}</p><p>${esc(q[5])}</p>`,
-    );
-    G.vno = 1;
-    speak(full(q), 0.88);
-    await next('계속하기');
-    hideP();
+  if (S.pendingGoal === pending && SIM.confirmGoal(S, correct)) {
+    snap(S);
+    st.snap?.(S);
+
+    score();
   }
-  if (G !== g) return;
-  crowdBed(0.055);
-  done(a.ok);
+  crowdBed(.055);
+  busy = false;
 }
 /* 방향 고르기: 골대 그림 위의 여섯 칸을 직접 누른다 */
 const ARW = [
@@ -1294,67 +1184,19 @@ function aimOff() {
 $('cv').addEventListener('pointerdown', (e) => {
   if (aiming && (G.ai || e.clientX < innerWidth / 2 === (aiming.t === 0))) edge[aiming.t].a = true;
 });
-/* 골키퍼 듣기: 영어를 듣고 막을 칸을 누른다 */
-async function keepSolo(s, how) {
-  const g = G,
-    dr = G.kind === 'drill',
-    lv = dr ? 1 : Math.max(1,Math.min(6,Math.round(match.lv))),
-    h = dr ? 0 : hd(),
-    tier = set.lev==='auto' ? ({low:0,mid:1,high:2,middle:2}[set.age]??1) : lv <= 2 ? 0 : lv <= 4 ? 1 : 2,
-    i = R(6),
-    v = R(2),
-    call = tier===0 && h===EASY ? CALLEN[i]+'!' : CALL[tier][i][v],
-    soft = h === EASY || (!h && lv <= 2),
-    nm = turn(0),
-    ms =
-      [
-        [9000, 8500, 8000, 7500, 7000, 6500],
-        [6600, 6300, 6000, 5700, 5400, 5100],
-        [5200, 5000, 4800, 4600, 4400, 4200],
-        [0, 0, 0, 0, 0, 0],
-      ][h][lv - 1] + (tier === 2 && h !== EASY ? 1500 : 0);
+/* 승부차기와 연습의 골키퍼 방향 선택 */
+async function keepSolo(s) {
+  const g = G, i = R(6);
   st.CAM.keeper(s);
   st.CAM.cut();
-  const gk = human(0) ? 0 : N;
-  st.ghost(gk, 0.42);
+  st.ghost(0, .42);
   await wait(350);
   if (G !== g) return null;
-  const show = soft || !set.voice ? '' : 'hidden';
-  setTimeout(
-    () => {
-      const e = $('kcall');
-      if (e && G === g) e.hidden = false;
-    },
-    (h === 2 ? 9e3 : h && lv <= 2 ? 1700 : tier === 2 ? 3400 : 2600) / FAST,
-  );
-  const pr = zone(
-    `<p><b>${nm ? esc(nm) + ', ' : ''}골키퍼 차례! 듣고 공이 오는 곳을 막으세요.</b></p><p class="q" lang="en" id="kcall" ${show}>${esc(call)}</p>`,
-    s,
-    ms,
-  );
-  speak(call, soft ? 0.85 : 0.95);
-  const p = await pr;
-  st.ghost(gk, 1);
+  const p = await zone('<p>골키퍼 차례! 몸을 던질 곳을 누르세요.</p>', s, 0);
+  st.ghost(0, 1);
   if (G !== g) return null;
-  const tip1 = p != null && p !== i && p % 3 === i % 3 && !soft && Math.random() < [0.6, 0.4, 0.2, 1][h],
-    same = p != null && (p === i || tip1 || (soft && p % 3 === i % 3)),
-    bs = $('zg').querySelectorAll('button');
-  bs[i].className = 'o';
-  if (p != null && p !== i) bs[p].className = same ? '' : 'x';
-  $('kcall').hidden = false;
-  $('kcall').insertAdjacentHTML('afterend', `<p>${CALLKO[i]}!${tip1 ? ' 손끝으로 막았어요!' : ''}</p>`);
-  same ? SFX.ok() : SFX.no();
-  tally(0, same);
-  if (nm) G.tn[0] = (G.tn[0] || 0) + 1;
-  if (!same) G.kmiss.push([call, CALLKO[i]]);
-  else {
-    G.heard++;
-    goalUp('keep');
-  }
-  await wait(same ? 500 : 1300);
-  if (G !== g) return null;
+  const same = p === i || (easy() && p != null && p % 3 === i % 3);
   zoneOff();
-  G.gate.last = G.S?.T || 0;
   const a = at(i, -s),
     b = p == null ? { z: 0, y: 0.9 } : at(p, -s);
   return { i, z: a.z, y: a.y, gz: same ? a.z : b.z, gy: same ? a.y : b.y, res: same ? 'save' : 'goal' };
@@ -1607,6 +1449,12 @@ function events(S) {
       }
     }
     if (e.e === 'shot') {
+      G.shooter = ['power', 'legend'].includes(e.kind) ? e.k : null;
+      if (G.shooter != null) {
+        G.wide = 1;
+        $('hud').classList.add('wide');
+      }
+      if (G.pow[e.t] && G.shooter != null) { G.pow[e.t] = 0; score(); }
       const hot = ['super', 'power', 'legend'].includes(e.kind);
       if (hot && e.kind !== 'super' && st.cine) st.cine.onHit = () => shotFx(e, p);
       else shotFx(e, p);
@@ -1634,7 +1482,7 @@ function events(S) {
     }
     if (e.e === 'goalkick') {
       SFX.whistle(1);
-      big('골킥', 1);
+      big(e.disallowed ? '득점 무효 · 상대 골킥' : '골킥', e.disallowed ? 1.6 : 1);
       say('goalkick');
     }
     if (e.e === 'foul') {
@@ -1690,7 +1538,7 @@ function events(S) {
       st.screen(null);
       const n = S.P[e.k].n.goal;
       setTimeout(() => {
-        if (G?.S === S)
+        if (G?.S === S && S.phase === 'goal' && G.lastGoal === e)
           say(
             e.own
               ? 'own'
@@ -1791,7 +1639,7 @@ function overlay(S) {
         caption(call.en,call.ko);
         speak(call.en,.93,4);
       }
-      if(call.won){SFX.boost();caption('Shoot now!', '지금 슛! 문제 없이 강슛!');speak('Shoot now!',1,4);}
+      if(call.won){SFX.boost();caption('Shoot now!', '지금 슛! 빈 공간으로 강슛!');speak('Shoot now!',1,4);}
       if(call.point){
         const e=$('runner5');
         e.hidden=false;
@@ -2091,7 +1939,7 @@ function frame(now) {
 }
 // alpha: 마지막 두 계산 사이 어디를 그릴지
 const draw = (S, dt, u = 1) => (st.snap ? st.sync(S, dt, u) : st.sync(u < 1 ? lerpView(S, u) : S, dt));
-const still = (S) => ['ask', 'var', 'half', 'end'].includes(S.phase);
+const still = (S) => ['confirm', 'ask', 'var', 'half', 'end'].includes(S.phase);
 function tick(raw) {
   const dt = raw * (paused ? 0 : 1);
   if(mode==='match'&&G?.practice&&!paused)practiceTick(dt);
@@ -2113,6 +1961,7 @@ function tick(raw) {
         const vy = S.ball.vy;
         if(G.tracker)applyStyle(S,match.style);
         const before=S.events.length;
+        S.passCall = G.run;
         step(S, H, (one = one ? one.map((x) => ({ ...x, a: 0, b: 0, b2: 0, e: 0 })) : read()));
       if (G.tracker && !G.tracker.done) {
         const hit = G.tracker.update(S, S.events.slice(before), H);
@@ -2151,8 +2000,9 @@ function tick(raw) {
     label();
     G.drill?.tick(dt);
     camera(S, dt);
-    if (S.phase === 'ask' && !busy) shotTime();
-    if (S.phase === 'var' && !busy) varTime();
+    if (S.phase === 'confirm' && !busy) checkNet();
+    if (S.phase === 'ask' && !busy) resolveAsk(S, 'good');
+    if (S.phase === 'var' && !busy) SIM.resolveVar(S, false);
     if (
       S.phase === 'kick' &&
       S.fresh &&
@@ -2184,30 +2034,8 @@ const wideOff = () => {
   if (G) G.wide = 0;
   $('hud').classList.remove('wide');
 };
-/* 2연속·3연속 정답 슛의 연출: 힘을 모으는 장면 → 공을 따라가는 카메라 */
-async function cinematic(k, n, ultra=false) {
-  // 화면 쪽에 강한 슛 연출(st.cine)이 있으면 힘 모으는 장면만 짧게 보여 주고 나머지는 맡긴다
-  const g = G,
-    p = G.S.P[k],
-    T = (n > 2 ? 1900 : 1100) * (st.cine ? 0.6 : 1);
-  G.cin = { k, n, t: 0 };
-  G.wide = 1;
-  $('hud').classList.add('wide', 'quiet');
-  st.CAM.cut();
-  crowdBed(0.03);
-  SFX.charge(n);
-  st.joy(n > 2 ? 0.9 : 0.6, p.t);
-  big(ultra?'ULTRA SHOT!':n > 2 ? 'LEGEND SHOT!' : 'POWER SHOT!', 0, n > 2 ? '#6a5cff' : '#ff8a1f');
-  const cs = ultra?['#ffcb52','#fff7c9','#ff694e','#ffffff']:n > 2 ? ['#59dcff', '#7d70ff', '#ffffff'] : ['#ffd54a', '#ff8a1f'];
-  for (let i = 0; i < cs.length; i++) {
-    st.FX.shock(p.x, 0.15, p.z, cs[i]);
-    await wait(T / cs.length);
-    if (G !== g) return;
-  }
-  G.cin = null;
-  st.charge?.(null);
-}
 function camera(S, dt) {
+  if (S.phase === 'confirm') return st.CAM.goal(S.pendingGoal.side, S.ball.z);
   const b = S.ball;
   if (st.cine?.on) {
     if (S.phase !== 'goal' || S.t < 1.15) return;
@@ -2358,111 +2186,9 @@ function camera(S, dt) {
     return;
   }
   const zq = Math.min(1, Math.max(0, (Math.abs(b.x) - F.L * 0.24) / (F.L * 0.43)));
-  st.CAM.match(b.x, b.z, 1 - (G.ai ? 0.17 : 0.07) * zq);
+  st.CAM.match(b.x, b.z, 1 - .035 * zq);
 }
 const pick2 = (k) => ['cheer', 'dance', 'magic', 'spin'][k % 4];
-async function shotTime() {
-  const g = G,
-    S = G.S,
-    { k, t, how } = S.ask,
-    s = dir(S, t),
-    p = S.P[k],
-    far = (S.ask.dist ?? Math.hypot(F.L * s - p.x, p.z)) > 21;
-  let o = {},
-    kind,
-    n = 0;
-  if (consumeCall(g,S,k,t,how)){
-    G.shooter=k;
-    resolveAsk(S,'super',{chain:1});
-    return;
-  }
-  if (!human(t) && how !== 'pen' && !mayAsk(G.gate, 'keeper', S.T || 0, S.half)) {
-    // 듣기 문제가 너무 잦으면 경기를 멈추지 않고 우리 골키퍼가 알아서 막는다
-    G.shooter = null;
-    resolveAsk(S, easy() && Math.random() < 0.55 ? 'weak' : 'good', {});
-    return;
-  }
-  busy = true;
-  crowdBed(0.02);
-  if (!human(t)) {
-    G.kview = s;
-    big(how === 'pen' ? '페널티 킥!' : how === 'head' ? '헤딩!' : '슛!', 1);
-    caption(`${PL(k).name} is shooting!`, `${PL(k).name}, 슛!`);
-    const r = await keepSolo(s, how);
-    if (G !== g || !r) return;
-    kind = how !== 'pen' && !easy() && pw() > 0.6 && Math.random() < 0.4 ? 'super' : 'good';
-    o = r;
-  } else {
-    st.CAM.behind(p, s * F.L);
-    if (how !== 'pen') say('ready', { k });
-    const d = await duel(t, how, far);
-    if (G !== g) return;
-    G.gate.last = S.T || 0;
-    hideP();
-    n = d.n;
-    kind = d.stolen ? 'stolen' : n > 1 && how === 'head' ? 'ace' : CHAIN[n].kind;
-    if (d.stolen) {
-    } else if (n > 1) {
-      if (kind === 'ace') o = { res: 'goal' };
-      if(d.ultra){
-        o.ultra=true;
-        G.pow[t]=3;
-        st.charge?.(k,3);
-        score();
-      }
-      await cinematic(k, how === 'head' ? 2 : n, d.ultra);
-      if (G !== g) return;
-    } else if (how === 'fk' || how === 'pen') {
-      if (kind === 'weak') {
-        const z = R(3) - 1;
-        o = { z: z * 2, y: 0.7, gz: z * 2, gy: 0.7, res: 'save' };
-        if (!G.ai && !G.block) o = await aimTwo(t, 1, s, g);
-        if (G !== g) return;
-      } else {
-        G.aimv = s;
-        if (G.ai) {
-          const r = await aimSolo(s, kind);
-          if (G !== g || !r) return;
-          o = r;
-        } else o = await aimTwo(t, 2, s, g);
-        if (G !== g) return;
-        if (o.kind) kind = o.kind;
-      }
-    } else if (kind === 'weak' && Math.random() < 0.3) {
-      o = { z: (Math.random() < 0.5 ? -1 : 1) * F.GW, y: 1.2 + Math.random(), gz: 0, gy: 0.8 };
-    } else if (kind === 'good' && how === 'shot') {
-      if (d.fast || S.hot[t] > 0) kind = 'super';
-      if (!far) {
-        G.av = 1;
-        const r = await aimLive(k, t, kind);
-        if (G !== g || !r) return;
-        o = r;
-      }
-    }
-  }
-  if (G !== g) return;
-  await wait(G.av || n > 1 ? 30 : 250);
-  if (G !== g) return;
-  G.shooter = k;
-  slow = 1;
-  st.charge?.(null);
-  resolveAsk(S, kind, kind === 'ace' || !human(t) ? o : { ...o, chain: n });
-  if (kind === 'stolen') G.shooter = null;
-  G.pow[t] = 0;
-  score();
-  crowdBed(0.055);
-  busy = false;
-}
-async function aimTwo(t, rows, s, g) {
-  const z = await aim(t, rows);
-  if (G !== g) return {};
-  hideP();
-  const r = resolveShot(z.shot, z.guard, rows, null),
-    a = { z: (r.c - 1) * COL * s, y: rows === 2 ? ROW[r.r] : 1.4 },
-    b = { gz: (r.gc - 1) * COL * s, gy: rows === 2 ? ROW[r.gr] : 1.4 };
-  return { ...a, ...b, res: r.saved ? 'save' : 'goal', kind: rows === 2 ? 'super' : 'good' };
-}
-// 새 규칙은 경기를 멈추지 않고 킥오프 때 위쪽 글로 알려 준다
 function chaosTime() {
   const S = G.S;
   G.lastK = S.score.join();
@@ -2530,7 +2256,6 @@ function newG(kind, ai, S) {
     vars: 0,
     hl: [],
     daily: [],
-    gate: gate(hd()),
     heard: 0,
     hint: ai ? match.hints : 0,
     log: new Map(),
@@ -2594,6 +2319,7 @@ async function startMatch(duel = null) {
   G.hard = hd();if(ai)G.tracker=createTracker(match.skill);
   sound.fast(1);
   G.S = newMatch({
+    goalQuiz: true,
     hard: hd(),
     tactic: ai?set.tactic:'balanced',
     goals: duel ? (duel.id==='gold'?1:99) : goals,
@@ -2626,7 +2352,7 @@ async function startMatch(duel = null) {
           <img src="${$(t?'cb':'ca').src}" alt=""><strong>${esc(G.name[t])}</strong>
           ${human(t)?`<select data-f="${t}" aria-label="${t+1}팀 포메이션">${Object.entries(FORM).map(([id,f])=>`<option value="${id}" ${id===G.S.form[t]?'selected':''}>${f.n} · ${f.ko}</option>`).join('')}</select>`:`<b>${FORM[G.S.form[t]].n}</b>`}
           ${board(t,G.S.form[t])}</section>`).join('')}</div>
-        <p>${ai?match.stage.club.tip:'슛을 누르면 영어 문제가 나와요.'} ${tall?'가로로 돌려 보세요.':ai&&set.tapPass!==false?'동료가 부른 번호에 패스하면 4초간 바로 강슛!':'패스 버튼을 길게 누르면 스루패스!'}</p>
+        <p>골망에 넣은 뒤 영어를 맞히면 득점! ${tall?'가로로 돌려 보세요.':ai&&set.tapPass!==false?'동료가 부른 번호에 패스하면 4초간 바로 강슛!':'패스 버튼을 길게 누르면 스루패스!'}</p>
       </div>`,
     1,
   );
@@ -2665,7 +2391,7 @@ function begin() {
   freeAll();
   for (const c of st.chars) {
     c.root.visible = true;
-    c.root.scale.setScalar(1);
+    c.root.scale.setScalar(G.S.goalQuiz ? .82 : 1);
     c.tilt.rotation.set(0, 0, 0);
     c.tilt.position.set(0, 0, 0);
   }
@@ -3251,17 +2977,6 @@ function practice(id, demo) {
 }
 const lessonTip = l => l.what;
 
-async function practiceShot(g) {
-  const { run } = g.practice;
-  g.practice.pending = true;
-  const q = getQ('shot');
-  ask.how = g.S.ask.how;
-  const a = await ask(0,q,shuf(q.slice(1,5)),{how:g.S.ask.how});
-  if (G !== g) return;
-  hideP();
-  resolveAsk(g.S,a.ok ? 'good' : 'weak');
-  g.practice.pending = false;
-}
 async function practiceEnd(g) {
   paused = true;
   const { run, demo } = g.practice, l = run.lesson;
@@ -3290,7 +3005,7 @@ function practiceTick(dt) {
   while (acc >= 1/60) {
     acc -= 1/60;
     st.snap(S);
-    if (S.phase === 'ask' && !a.demo) { practiceShot(g); break; }
+
     const input = a.demo ? demoInput(S,r) : controls;
     if (S.phase === 'ask') resolveAsk(S,'good');
     else if (!r.wait) step(S,1/60,[input,{}]);
@@ -3408,7 +3123,7 @@ async function startDrill() {
       },
     },
     {
-      t: `노란 골대 쪽으로 가서 ${K.s}를 누르세요. 영어 문제를 맞히고, 움직이는 표시를 보고 골키퍼 없는 곳으로 차요. 진짜 경기에서는 연달아 맞히면 더 강한 슛이 돼요!`,
+      t: `노란 골대 쪽으로 가서 ${K.s}를 누르세요. 실전에서는 골망에 공을 넣은 뒤 영어를 맞히면 득점이에요!`,
       e: 'Shoot!',
       ev: 'shot',
       set() {
@@ -3483,14 +3198,14 @@ async function startDrill() {
       if (d.ev === 'tackle' && S.ball.owner !== N + 1 && (S.ball.last === 0 || S.ball.owner === N) && S.phase === 'play') d.set();
     },
   };
-  // 마지막은 골키퍼 듣기 두 번
+  // 마지막은 골키퍼 연습 두 번
   const last = async () => {
     busy = true;
     paused = true;
     tipOff();
     st.spot(null);
     P(
-      `<h2>이제 골키퍼 연습!</h2><p>상대가 슛하면 영어로 방향을 알려 줍니다. 잘 듣고 공이 오는 곳을 누르세요. 화면에서 보이는 방향 그대로예요.</p>`,
+      `<h2>이제 골키퍼 연습!</h2><p>공이 올 곳을 예상해서 골키퍼가 몸을 던질 방향을 누르세요.</p>`,
     );
     await next('해 볼게요');
     if (G !== g) return;
@@ -4009,22 +3724,14 @@ async function pkKick(t, txt) {
     o = z;
     r = { goal: z.res === 'goal', saved: z.res === 'save' };
   } else {
-    const d = await duel(t, 'pen');
-    if (G !== g) return;
-    const kind = CHAIN[d.n].kind;
-    hideP();
-    if (kind === 'weak' && (G.ai || G.block)) {
-      const c = R(3) - 1;
-      o = { z: c * COL, y: 0.8, gz: c * COL, gy: 0.8 };
-      r = { saved: true };
-    } else if (G.ai) {
+    if (G.ai) {
       const z = await aimSolo(1, 'good');
       if (G !== g || !z) return;
       o = z;
       r = { goal: z.res === 'goal', saved: z.res === 'save' };
       two = true;
     } else {
-      const w = kind === 'weak' ? 1 : 2,
+      const w = 2,
         z = await aim(t, w);
       if (G !== g) return;
       hideP();
@@ -4039,6 +3746,11 @@ async function pkKick(t, txt) {
   await pkShoot(r, o, ev, two && !G.ai);
   if (G !== g) return;
   hit = !!r.goal;
+  if (hit && human(t)) {
+    hit = await goalQuestion(t, false);
+    if (G !== g) return;
+    r.disallowed = !hit;
+  }
   G.pk[t].push(hit);
   const k = G.sh.k;
   if (hit) {
@@ -4064,8 +3776,8 @@ async function pkKick(t, txt) {
   } else {
     score();
     SFX.ooh();
-    big(r.out ? '빗나감!' : '선방!');
-    say(r.out ? 'wide' : 'save', { k: G.kp.k });
+    big(r.disallowed ? '득점 무효' : r.out ? '빗나감!' : '선방!');
+    if (!r.disallowed) say(r.out ? 'wide' : 'save', { k: G.kp.k });
     await wait(1700);
   }
   st.joy(0.25);
@@ -4119,7 +3831,7 @@ async function startPk() {
   score();
   crowdBed(0.05);
   P(
-    `<h2>승부차기</h2><div class="lu"><div><b>찰 때</b><p>영어 문제를 맞히면 골대에서 찰 곳을 고릅니다. 틀리면 힘없는 슛이 돼요.</p></div><div><b>막을 때</b><p>${ai ? '영어를 듣고 공이 오는 곳을 누르세요. 화면에서 보이는 방향 그대로예요.' : '차는 쪽과 막는 쪽이 서로 몰래 방향을 고릅니다.'}</p></div></div>`,
+    `<h2>승부차기</h2><div class="lu"><div><b>찰 때</b><p>방향을 골라 차세요. 들어간 뒤 영어를 맞혀야 득점합니다.</p></div><div><b>막을 때</b><p>골키퍼가 몸을 던질 방향을 고르세요.</p></div></div>`,
     1,
   );
   await next('시작');

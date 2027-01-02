@@ -198,6 +198,7 @@ export function setTactic(S, tactic) {
 }
 /* len: 한 반의 길이(초), 0 이면 시계 없이 goals 골을 먼저 넣는 쪽이 이긴다. level: 'human' 또는 'L1'~'L6' */
 export function newMatch({
+  goalQuiz = false,
   goals = 99,
   tactic = 'balanced',
   len = 0,
@@ -222,7 +223,7 @@ export function newMatch({
       L: level.map((l) => (l === 'human' ? MATE : skillOf(strength(+l.slice(1), hard)))),
       half: 1,
       flip: 1,
-      level,
+      level, goalQuiz,
       form,
       score: two(),
       phase: 'kick',
@@ -434,7 +435,7 @@ export function secondHalf(S) {
 }
 const owner = (S) => (S.ball.owner == null ? null : S.P[S.ball.owner]);
 const topSpeed = (S, p) =>
-  8.6 *
+  (S.goalQuiz && p.i ? 6.35 : 8.6) *
   (p.human ? 1 : S.L[p.t].sp) *
   (S.hot[p.t] > 0 ? 1.12 : 1) *
   (1 + (p.ab.sp - 3) * 0.03) *
@@ -686,7 +687,7 @@ export const chance = (S, k) => {
     d = hyp(F.L * dir(S, p.t) - p.x, p.z);
   return clamp(1.05 - d * 0.035 - max(0, abs(p.z) - 8) * 0.03, 0.05, 0.95);
 };
-/* 슛을 누르면 경기가 멈추고 문제가 나온다 */
+/* 실전은 즉시 슛, 연습 시뮬레이션은 외부에서 킥 종류 지정 */
 function wantShot(S, p, iz, how = 'shot') {
   const g = S.P[(1 - p.t) * N];
   S.ask = {
@@ -698,6 +699,21 @@ function wantShot(S, p, iz, how = 'shot') {
     sure2: sure(S, p.k, 2),
     chance: chance(S, p.k),
   };
+  if (S.goalQuiz) {
+    const { aim, dist, t } = S.ask;
+    const r = S.passCall;
+    const combo = how === 'shot' && r && r.until > S.T && r.k === p.k &&
+      (r.ready || (S.pass?.from === r.from && S.pass.to === p.k));
+    const charge = S.nextShot?.[t];
+    if (charge) {
+      S.nextShot[t] = 0;
+      return resolveAsk(S, charge === 3 ? 'legend' : 'power', { chain: charge, ultra: charge === 3 });
+    }
+    if (!combo && dist > 20 && rnd(S) < clamp((dist - 20) / 22, 0, .82))
+      return resolveAsk(S, 'good', { z: aim * (F.GW + .8 + rnd(S) * 2), unassisted: true });
+    if (how === 'head' && dist < 10 && S.hot[t] > 0) return resolveAsk(S, 'ace');
+    return resolveAsk(S, combo ? 'super' : 'good');
+  }
   S.phase = 'ask';
   emit(S, { e: 'ask', t: p.t, how });
 }
@@ -826,7 +842,7 @@ export function resolveAsk(S, kind, o = {}) {
         : aim * (big ? 3.1 : kind === 'ace' || kind === 'super' ? 3.2 : 2.75) * (0.86 + rnd(S) * 0.16)),
     y = o.y ?? (kind === 'weak' ? 0.7 : big || kind === 'ace' || kind === 'super' ? 1.7 + rnd(S) * 0.6 : 0.6 + rnd(S) * 1.4);
   // 쉬움: 골대 안쪽, 골키퍼가 없는 쪽으로 조준을 당겨 준다
-  if (chain === 1 && !res && easy(S, t)) {
+  if (chain === 1 && !res && !o.unassisted && easy(S, t)) {
     const side = sign(z - g.z || aim);
     z = clamp(z + side * (1.1 - 0.7 * resistance(S, 1 - t)), -lim[0], lim[0]);
     y = clamp(y, 0.5, lim[1]);
@@ -987,12 +1003,12 @@ function plan(S, t) {
     counter = !t && S.tactic === 'counter' && !S.sp,
     breaking = counter && att && S.run[t] > 0 && bx < F.L - 12,
     line = pressing ? 4 : counter ? -5 : 0,
-    back = ease('x', att ? clamp(bx - 15 + line, -26, 6 + line) : clamp(bx - 10 + line, -F.L + 7.5, -5 + line)),
+    back = ease('x', att ? clamp(bx - (S.goalQuiz ? 18 : 15) + line, -26, 6 + line) : clamp(bx - 10 + line, -F.L + 7.5, -5 + line)),
     front = ease('front', att
-      ? clamp(max(bx + 11, min(eLine, bx + 17)) + (breaking ? 7 : 0), -4, F.L - 7)
+      ? clamp(max(bx + (S.goalQuiz ? 14 : 11), min(eLine, bx + 17)) + (breaking ? 7 : 0), -4, F.L - 7)
       : clamp(bx + 11 + line, -15, o && !o.i ? 8 : 14 + line)),
-    spacing = 1.06 + ((L.wide ?? 0.5) - 0.5) * 0.48,
-    wide = ease('wide', att ? spacing + (pressing ? -0.13 : counter ? 0.14 : 0) : counter ? 0.56 : pressing ? 0.72 : 0.66),
+    spacing = (S.goalQuiz ? 1.32 : 1.06) + ((L.wide ?? 0.5) - 0.5) * 0.48,
+    wide = ease('wide', att ? spacing + (pressing ? -0.13 : counter ? 0.14 : 0) : counter ? 0.56 : pressing ? 0.72 : S.goalQuiz ? 0.81 : 0.66),
     shift = ease('shift', b.z * (att ? 0.12 : pressing ? 0.48 : counter ? 0.25 : 0.36));
   // 대형 기준 자리
   for (const p of U) {
@@ -1089,7 +1105,15 @@ function plan(S, t) {
       let x = p.bx,
         z = p.bz;
       // 공 가까운 쪽 풀백은 바깥으로 겹쳐 올라간다
-      if (!counter && role === 'D' && abs(lane) > 12 && lane * b.z > 0 && bx > (pressing ? -6 : 2)) x = min(bx + 3, F.L - 9);
+      if (!counter && role === 'D' && abs(lane) > 12 && lane * b.z > 0 && bx > (pressing ? -6 : 2)) {
+        x = min(bx + (S.goalQuiz ? 6 : 3), F.L - 9);
+        if (S.goalQuiz) z = side * (F.W - 3);
+      }
+      // 반대쪽 미드필더는 전환 패스를 받을 폭을 유지한다.
+      if (S.goalQuiz && !wideBall && role === 'M' && abs(lane) > 10 && lane * b.z < 0 && abs(b.z) > 6) {
+        set(p, x, -side * (F.W - 4), 'shape');
+        continue;
+      }
       // 근처의 빈 곳을 찾아 벌려 준다
       const D = hyp(x - bx, z - b.z);
       if (D < 30 && h > 0.1) {
@@ -1239,7 +1263,7 @@ const nearFoe = (S, p, fwd) => {
 /* ── 한 걸음 ── */
 /* I[t] = { x, z: 방향, a: 슛·태클, b: 패스·선수 바꾸기, b2: 길게 누른 패스(스루), c: 질주, e: 개인기·슬라이딩 } */
 export function step(S, dt, I = [{}, {}]) {
-  if (S.phase === 'var') return;
+  if (S.phase === 'var' || S.phase === 'confirm') return;
   S.t += dt;
   const b = S.ball;
   if (S.phase === 'ask' || S.phase === 'end' || S.phase === 'half') return;
@@ -1520,7 +1544,7 @@ function human(S, p, inp, has, o, dt) {
         wx = sin(a) * v;
         wz = cos(a) * v;
       }
-    } else if (ez && p.idle > 1.1) {
+    } else if (ez && !S.goalQuiz && p.idle > 1.1) {
       // 손을 놓고 있어도 천천히 앞으로
       p.da = turn(p.da, steer(S, p), dt * 3);
       wx = sin(p.da) * 0.62;
@@ -1550,7 +1574,7 @@ function human(S, p, inp, has, o, dt) {
   }
   // 쉬움: 튕겨 나온 공 앞에 있으면 저절로 다시 찬다
   if (
-    ez &&
+    ez && !S.goalQuiz &&
     !has &&
     S.reb &&
     S.rebT === p.t &&
@@ -2064,6 +2088,28 @@ function fly(S, dt) {
 }
 /* side: 공이 들어간 골대(+1 또는 -1) */
 function score(S, side) {
+  const t = side * S.flip > 0 ? 0 : 1;
+  if (S.goalQuiz && hum(S, t)) {
+    S.pendingGoal = { side, t };
+    S.phase = 'confirm';
+    return;
+  }
+  awardGoal(S, side);
+}
+
+// Keep the ball and assist intact until a single verdict commits the goal.
+export function confirmGoal(S, correct) {
+  if (S.phase !== 'confirm' || !S.pendingGoal) return false;
+  const { side, t } = S.pendingGoal;
+  S.pendingGoal = null;
+  if (correct === true) awardGoal(S, side);
+  else {
+    if (S.ball.shot) S.stat.on[t]++;
+    goalKick(S, 1 - t, true);
+  }
+  return true;
+}
+function awardGoal(S, side) {
   const b = S.ball,
     t = side * S.flip > 0 ? 0 : 1,
     pt = S.ev === 'gold' ? 2 : 1,
@@ -2174,14 +2220,14 @@ function brain(S, p, dt) {
     if (ai && p.think <= 0) {
       p.think = L.think + rnd(S) * 0.3;
       const X = p.x * s,
-        may = S.T > S.next[p.t] && !S.calm;
+        may = S.T > S.next[p.t] && !S.calm && (!S.goalQuiz || (gd < 19 && (p.hold > .72 || gd < 7)));
       if (may && rnd(S) < (gd < 13 ? 0.85 : gd < 20 ? 0.45 : gd < 25 ? 0.12 * L.u * (0.25 + 1.5 * (L.long ?? 0.5)) : 0) * L.shoot) {
         S.next[p.t] = S.T + gapOf(S, p.t) * (0.8 + rnd(S) * 0.5);
         wantShot(S, p, rnd(S) < 0.5 ? 1 : -1);
         return null;
       }
       // 문제 없이 바로 때리는 중거리 슛
-      if (!may && !S.calm && gd > 10 && gd < 25 && near > 1.8 && rnd(S) < (0.06 + 0.16 * L.u) * (hum(S, 1 - p.t) ? 0.75 : 1)) {
+      if (!may && !S.goalQuiz && !S.calm && gd > 10 && gd < 25 && near > 1.8 && rnd(S) < (0.06 + 0.16 * L.u) * (hum(S, 1 - p.t) ? 0.75 : 1)) {
         S.ask = { t: p.t, k: p.k, how: 'far', aim: rnd(S) < 0.5 ? 1 : -1 };
         resolveAsk(S, 'good');
         return null;
@@ -2228,7 +2274,7 @@ function brain(S, p, dt) {
     S.reb &&
     S.rebT === p.t &&
     !o &&
-    (ai || easy(S, p.t)) &&
+    (ai || (!S.goalQuiz && easy(S, p.t))) &&
     !p.stun &&
     hyp(p.x - b.x, p.z - b.z) < 1.9 &&
     F.L - p.x * s < 20 &&
@@ -2364,7 +2410,7 @@ function dead(S, type, k, { fix = 0, pre = 0.05, shoot = false } = {}) {
   p.fix = hum(S, p.t) ? fix + 4 : fix + 0.5;
   p.safe = 6;
 }
-function goalKick(S, t) {
+function goalKick(S, t, disallowed = false) {
   clean(S, true);
   const s = dir(S, t),
     g = S.P[t * N];
@@ -2376,7 +2422,7 @@ function goalKick(S, t) {
   S.phase = 'kick';
   S.fresh = false;
   S.pre = 0.9;
-  emit(S, { e: 'goalkick', t });
+  emit(S, { e: 'goalkick', t, disallowed });
 }
 const any = (S, t) => S.P.some((p) => p.t === t && p.i && !p.off);
 export function throwIn(S, t, x, sd) {
@@ -2448,7 +2494,7 @@ export function foul(S, p, q) {
     card = pen || (p.fc || 0) >= 1,
     v = { t: p.t, k: p.k, on: q.k, pen, card, x: q.x, z: q.z };
   p.lunge = p.slide = 0;
-  if (hum(S, p.t) && !S.calm) {
+  if (hum(S, p.t) && !S.calm && !S.goalQuiz) {
     S.phase = 'var';
     S.var = v;
     q.act = { n: 'hit', t: 0 };

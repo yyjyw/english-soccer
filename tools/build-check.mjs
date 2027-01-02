@@ -238,22 +238,39 @@ try {
     console.log('터치한 동료와 패스 도착 목표',teammate[0],selected);
     if(selected.some(k=>k!==teammate[0]))bad.push('직접 터치 패스 실패');
   }else bad.push('화면에서 터치할 동료를 찾지 못함');
-  // 슛 상황으로 이동해 문제와 연속 정답 선택지를 검증한다.
   await p.evaluate(() => {
-    const S = SG.G.S;
-    S.phase='ask';
-    S.ask={t:0,k:9,how:'shot',aim:1};
-    S.ball.owner=9;
-    S.ball.last=0;
     window.drawShot=SG.st.render;
     SG.st.render=()=>{};
-    SG.tick(.03);
+    window.takeShot=()=>{
+      const S=SG.G.S;
+      Object.assign(S,{phase:'play',sp:null,pass:null});
+      for(const p of S.P){p.x=0;p.z=12;p.go=null;}
+      Object.assign(S.P[9],{x:29,z:0,hold:1,stun:0});
+      S.ctrl[0]=9;
+      Object.assign(S.ball,{x:30,y:.2,z:0,owner:9,last:0,shot:null});
+      dispatchEvent(new KeyboardEvent('keydown',{code:'KeyF'}));
+      SG.tick(.025);
+      dispatchEvent(new KeyboardEvent('keyup',{code:'KeyF'}));
+      if(S.phase!=='play'||!S.ball.shot||!document.querySelector('#panel').hidden)throw Error('슛 즉시 진행 실패 '+S.phase);
+    };
+    window.cross=()=>{
+      takeShot();
+      for(let i=0;i<90&&SG.G.S.phase==='play';i++)SG.tick(1/60);
+      if(SG.G.S.phase!=='confirm'||SG.G.S.score[0])throw Error('판정 대기 실패 '+SG.G.S.phase);
+    };
+    cross();
   });
+  await p.waitForSelector('[data-o]',{timeout:8000});
+  await p.waitForTimeout(650);
+  await p.evaluate(()=>[...document.querySelectorAll('[data-o]')].find(x=>x.textContent!==SG.q[1]).click());
+  await p.waitForFunction(()=>SG.G.S.phase==='kick',null,{timeout:6000});
+  if(await p.evaluate(()=>SG.G.S.ball.owner!==11||SG.G.S.score[0]||SG.G.S.goalLog.length))bad.push('오답 처리 실패');
+  await p.evaluate(()=>cross());
   await p.waitForSelector('[data-o]',{timeout:8000});
   await p.waitForTimeout(650);
   await shot('app-question');
   await p.evaluate(()=>[...document.querySelectorAll('[data-o]')].find(x=>x.textContent===SG.q[1]).click());
-  await p.waitForSelector('[data-x=more]',{timeout:6000});
+  await p.waitForSelector('[data-x=echo]',{timeout:6000});
   if(await p.evaluate(()=>SG.G.ok[0]!==1))bad.push('정답 횟수 확인 필요');
   await tap('[data-x=echo]');
   await shot('app-echo');
@@ -267,6 +284,8 @@ try {
   if(earned&&!await p.evaluate(()=>document.querySelector('[data-x=fire]').textContent.includes('파워')))bad.push('재도전 시 파워 슛 소실');
   console.log('말하기 재도전',earned,await p.locator('.echo mark').count());
   await tap('[data-x=mic]');
+  await p.waitForFunction(()=>SG.G.S.score[0]===1,null,{timeout:7000});
+  await p.evaluate(()=>{ SG.tick(.02); takeShot(); });
   await p.waitForFunction(()=>SG.G.S.ball.shot?.kind==='legend',null,{timeout:7000});
   const result=await p.evaluate(()=>[SG.q[7].skill,SG.G.S.ball.shot.chain,SG.G.ok[0]]);
   console.log('중학년 말하기 모의 인식, 슛 단계, 실제 정답 수', result);
@@ -293,10 +312,15 @@ try {
     st.dry=true;
     for(let i=0;i<480 && G.S.phase==='play';i++)SG.tick(1/60);
     st.dry=false;
-    return [G.S.score[0],G.S.goalLog.at(-1)?.ultra];
+    return [G.S.score[0],G.S.phase==='confirm' && G.S.ball.shot?.ultra];
   });
   console.log('말하기 득점과 기록',goal);
   if(goal[0]!==1||!goal[1])bad.push('말하기 슛 득점 기록 오류');
+  await p.waitForSelector("[data-o]",{timeout:8000});
+  await p.waitForTimeout(550);
+  await p.evaluate(()=>[...document.querySelectorAll("[data-o]")].find(x=>x.textContent===SG.q[1]).click());
+  await p.waitForFunction(()=>SG.G.S.score[0]===2,null,{timeout:7000});
+  if(!await p.evaluate(()=>SG.G.S.goalLog.at(-1)?.ultra && SG.G.n[0]===3))bad.push("울트라 골 정답 확인 실패");
   if (!b1 || !b2 || !h2) bad.push('경기 중 뒤로 가기가 멈춤 화면을 여닫지 못함');
 } catch (e) {
   bad.push('멈춤 ' + e.message.split('\n')[0]);
